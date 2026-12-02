@@ -33,7 +33,7 @@ jobs:
 
             - name: Install minification and inlining tools
               run: |
-                  npm install -g terser csso-cli html-minifier inline-source-cli
+                  npm install -g terser csso-cli html-minifier@5.5.1 inline-source-cli
                   npm install --no-save jszip
 
             - name: Build deck library manifest
@@ -180,8 +180,7 @@ jobs:
                     --minify-js true \
                     --remove-comments \
                     --remove-redundant-attributes \
-                    --remove-script-type-attributes \
-                    --remove-style-link-type-attributes \
+                    --remove-default-type-attributes \
                     --use-short-doctype \
                     index.html -o index.html
 
@@ -192,8 +191,7 @@ jobs:
                     --minify-js true \
                     --remove-comments \
                     --remove-redundant-attributes \
-                    --remove-script-type-attributes \
-                    --remove-style-link-type-attributes \
+                    --remove-default-type-attributes \
                     --use-short-doctype \
                     cards.html -o cards.html
 
@@ -204,8 +202,7 @@ jobs:
                     --minify-js true \
                     --remove-comments \
                     --remove-redundant-attributes \
-                    --remove-script-type-attributes \
-                    --remove-style-link-type-attributes \
+                    --remove-default-type-attributes \
                     --use-short-doctype \
                     library.html -o library.html
 
@@ -216,8 +213,7 @@ jobs:
                     --minify-js true \
                     --remove-comments \
                     --remove-redundant-attributes \
-                    --remove-script-type-attributes \
-                    --remove-style-link-type-attributes \
+                    --remove-default-type-attributes \
                     --use-short-doctype \
                     quiz.html -o quiz.html
 
@@ -228,8 +224,7 @@ jobs:
                     --minify-js true \
                     --remove-comments \
                     --remove-redundant-attributes \
-                    --remove-script-type-attributes \
-                    --remove-style-link-type-attributes \
+                    --remove-default-type-attributes \
                     --use-short-doctype \
                     poll.html -o poll.html
 
