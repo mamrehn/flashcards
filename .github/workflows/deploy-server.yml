@@ -9,6 +9,15 @@ on:
             - 'server/**'
     workflow_dispatch:
 
+permissions:
+    contents: read
+
+# Never run two Fly deploys at once; a newer push waits rather than cancels
+# a deploy halfway.
+concurrency:
+    group: deploy-server
+    cancel-in-progress: false
+
 jobs:
     # The relay is shared by every classroom: never deploy a server that fails
     # the protocol, rate-limit or end-to-end tests.
@@ -26,7 +35,7 @@ jobs:
               uses: actions/checkout@v7
 
             - name: Setup Fly CLI
-              uses: superfly/flyctl-actions/setup-flyctl@master
+              uses: superfly/flyctl-actions/setup-flyctl@1.5
 
             - name: Deploy to Fly.io
               run: flyctl deploy --remote-only

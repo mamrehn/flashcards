@@ -15,6 +15,13 @@ on:
 permissions:
     contents: read
 
+# A new push supersedes the running tests of the same branch or PR. When a
+# deploy workflow calls this one, github.workflow is the caller's name, so each
+# deploy workflow gets its own group and only a newer run of it cancels it.
+concurrency:
+    group: tests-${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
 jobs:
     unit:
         name: Lint and unit tests

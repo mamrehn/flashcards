@@ -1,5 +1,5 @@
 name: Minify and Deploy
-run-name: Minify JS/CSS/HTML and deploy to gh-pages
+run-name: Minify JS/CSS/HTML and deploy to GitHub Pages
 
 on:
     push:
@@ -7,8 +7,17 @@ on:
             - 'main'
     workflow_dispatch:
 
+permissions:
+    contents: read
+
+# One Pages deployment at a time. A newer push waits; it is not cancelled
+# halfway, which could leave a deployment half done.
+concurrency:
+    group: pages
+    cancel-in-progress: false
+
 jobs:
-    # Nothing reaches gh-pages unless lint, unit and end-to-end tests pass.
+    # Nothing is published unless lint, unit and end-to-end tests pass.
     test:
         uses: ./.github/workflows/test.yml
         permissions:
@@ -18,13 +27,16 @@ jobs:
         needs: test
         runs-on: ubuntu-latest
         permissions:
-            contents: write
+            contents: read
+            pages: write
+            id-token: write
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
 
         steps:
             - name: Checkout repository
               uses: actions/checkout@v7
-              with:
-                  fetch-depth: 0
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -237,17 +249,17 @@ jobs:
                     --use-short-doctype \
                     datenschutz.html -o datenschutz.html
 
-            - name: Configure Git
-              run: |
-                  git config --global user.name "github-actions[bot]"
-                  git config --global user.email "github-actions[bot]@users.noreply.github.com"
+            # Only the site goes into the Pages artifact: the build tools'
+            # node_modules must not be published (.git/.github are excluded
+            # by upload-pages-artifact itself).
+            - name: Remove build-only files
+              run: rm -rf node_modules package-lock.json
 
-            - name: Commit minified and inlined files
-              run: |
-                  git add *.html decks/library.json
-                  git diff --quiet && git diff --staged --quiet || git commit -m "Minify and inline for deployment (SHA: ${{ github.sha }})"
+            - name: Upload site
+              uses: actions/upload-pages-artifact@v5
+              with:
+                  path: .
 
-            - name: Deploy to gh-pages
-              run: |
-                  git push --force origin HEAD:gh-pages || echo "No changes to push"
-                  echo "🚀 Successfully deployed to gh-pages branch"
+            - name: Deploy to GitHub Pages
+              id: deployment
+              uses: actions/deploy-pages@v5
