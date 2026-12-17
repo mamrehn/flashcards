@@ -571,12 +571,13 @@ test('a round by keyboard: answers, confidence, rating, and the card box at the 
     await expect(page.locator('#feedback')).toBeVisible();
     await expect(page.locator('#round-box')).toHaveAttribute(
         'aria-label',
-        'Karteikasten mit 3 Karten: Üben 1, Wackelt 1, Fast 0, Sitzt 1'
+        // Right once, checked by the app: "fast". It sits when it is right again.
+        'Karteikasten mit 3 Karten: Üben 1, Wackelt 1, Fast 1, Sitzt 0'
     );
-    await expect(page.locator('#round-lead')).toContainText('1 von 3 Karten sitzen');
+    await expect(page.locator('#round-lead')).toContainText('3 Karten geübt');
 });
 
-test('progress of a deleted deck is neither due nor practised; titles, not file names', async ({
+test('progress of a deleted deck is neither counted nor practised; titles, not file names', async ({
     device,
 }, testInfo) => {
     const backup = {
@@ -607,14 +608,12 @@ test('progress of a deleted deck is neither due nor practised; titles, not file 
     await page.goto('/cards.html');
     await page.setInputFiles('#file-input', file);
     await page.click('.ui-modal-confirm');
-    await expect(page.locator('#menu-summary')).toContainText('1 fällig');
+    await expect(page.locator('#menu-summary')).toContainText('0 von 1 Karten sitzen');
 
     await test.step('the stage list notes the orphan but only practises real cards', async () => {
         await page.click('#open-progress');
         await page.click('.hub-tab[data-tab="manage"]');
-        await expect(page.locator('.sr-bucket-count')).toHaveText(
-            '1 Karte · 1 fällig · 1 nicht mehr im Deck'
-        );
+        await expect(page.locator('.sr-bucket-count')).toHaveText('1 Karte, 1 nicht mehr im Deck');
         await page.locator('.sr-bucket-checkbox').check();
         await expect(page.locator('#start-selected-buckets')).toHaveText('1 Karte üben');
         await page.click('#start-selected-buckets');
@@ -630,4 +629,99 @@ test('progress of a deleted deck is neither due nor practised; titles, not file 
         // One topic: the heading names it, no "Quelle" line per card.
         await expect(page.locator('.book-card-source')).toHaveCount(0);
     });
+});
+
+const SUMS = [1, 2, 3].map((n) => ({
+    question: `Was ist ${n} + 1?`,
+    options: [String(n + 1), 'weiß nicht'],
+    correct: [0],
+}));
+
+/**
+ * Tick the sum, look at the answer, go on.
+ * @param {import('@playwright/test').Page} page
+ */
+async function solveSum(page) {
+    await page
+        .locator('#options-container .option-item', {
+            has: page.locator('.option-text', { hasText: /^\d+$/ }),
+        })
+        .click();
+    await page.click('#show-answer');
+    await expect(page.locator('#answer-verdict')).toHaveText('Richtig');
+    await page.click('#next-card');
+}
+
+test('a round that is left early counts for the cards played, undo takes them back', async ({
+    device,
+}, testInfo) => {
+    const deck = testInfo.outputPath('sums.json');
+    fs.writeFileSync(deck, JSON.stringify({ cards: SUMS }));
+    const page = await device('cards', STATIC);
+    await page.goto('/cards.html');
+    await page.setInputFiles('#file-input', deck);
+    const journals = () =>
+        page.evaluate(() =>
+            ['sessionHistory', 'lernstandHistory'].map((key) =>
+                JSON.parse(localStorage.getItem(key) || '[]')
+            )
+        );
+
+    const position = page.locator('#cards-position');
+    await solveSum(page);
+    await expect(position).toHaveText('2');
+    await solveSum(page);
+    await expect(position).toHaveText('3');
+    let [sessions, trend] = await journals();
+    expect(sessions.map((s) => s.cardsAnswered)).toEqual([2]);
+    expect(trend.map((t) => t.attempted)).toEqual([2]);
+
+    await page.keyboard.press('Backspace');
+    await expect(position).toHaveText('2');
+    [sessions, trend] = await journals();
+    expect(sessions.map((s) => s.cardsAnswered)).toEqual([1]);
+    expect(trend.map((t) => t.attempted)).toEqual([1]);
+
+    // Away in the middle of the round, without any button of the app.
+    await page.goto('/index.html');
+    await page.goto('/cards.html');
+    // Right once is not "sitzt" yet, and nothing is said about a time.
+    await expect(page.locator('#menu-summary')).toContainText('0 von 3 Karten sitzen');
+    await page.click('#open-progress');
+    await expect(page.locator('#progress-content .session-row')).toHaveCount(1);
+    await expect(page.locator('#progress-content .session-meta')).toContainText('1 Karte, 100 %');
+    await page.click('.hub-tab[data-tab="manage"]');
+    await expect(page.locator('.sr-bucket-title')).toHaveText(['Fast']);
+    await expect(page.locator('#progress-view')).not.toContainText(/fällig|Stufe|Min\b|Std/);
+
+    // A new round is a new entry.
+    await page.locator('.sr-bucket-checkbox').check();
+    await page.click('#start-selected-buckets');
+    await solveSum(page);
+    await expect(page.locator('#feedback')).toBeVisible();
+    [sessions] = await journals();
+    expect(sessions).toHaveLength(2);
+    await expect(page.locator('#round-lead')).toContainText('Diese Karte sitzt');
+});
+
+test('an update that rewords a question keeps its progress', async ({ device }, testInfo) => {
+    const deck = testInfo.outputPath('farben.json');
+    const write = (question) =>
+        fs.writeFileSync(deck, JSON.stringify({ cards: [{ question, answer: 'Rot' }] }));
+    const page = await device('cards', STATIC);
+    await page.goto('/cards.html');
+    write('Nennen Sie eine Farbe.');
+    await page.setInputFiles('#file-input', deck);
+    await page.fill('#user-answer-input', 'Rot');
+    await page.click('#show-answer');
+    await expect(page.locator('#next-card')).toBeVisible();
+
+    await page.goto('/cards.html');
+    write('Nenne eine Farbe.');
+    await page.setInputFiles('#file-input', deck);
+    await expect(page.locator('#question-text')).toHaveText('Nenne eine Farbe.');
+    const keys = await page.evaluate(() =>
+        Object.keys(JSON.parse(localStorage.getItem('spacedRepetitionData')))
+    );
+    expect(keys).toEqual(['farben|||Nenne eine Farbe.']);
 });

@@ -2522,8 +2522,7 @@ body:has(#feedback:not(.hidden)) .container {
     overflow-wrap: break-word;
 }
 
-.sr-card-orphan,
-.sr-card-next-review {
+.sr-card-orphan {
     color: var(--text-muted);
 }
 
@@ -2538,11 +2537,6 @@ body:has(#feedback:not(.hidden)) .container {
 .sr-card-actions {
     display: flex;
     gap: 18px;
-}
-
-.sr-overdue {
-    color: var(--ink);
-    font-weight: 600;
 }
 
 .sr-empty-message {

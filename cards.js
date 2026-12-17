@@ -167,12 +167,10 @@ let studyMode = 'spaced-repetition';
 /**
  * Cram-oriented repetition ladder. Students typically repeat decks intensively
  * over the few days before an exam, so the steps expand from minutes to days
- * instead of the classic SM-2 day/week/month scale.
+ * instead of the classic SM-2 day/week/month scale. The times only decide the
+ * order of the cards; students never see them.
  */
 const SR_STEP_MINUTES = [10, 30, 120, 480, 1440, 4320, 10_080];
-
-/** Human-readable duration per ladder step (parallel to SR_STEP_MINUTES) */
-const SR_STEP_LABELS = ['10 Min', '30 Min', '2 Std', '8 Std', '1 Tag', '3 Tage', '7 Tage'];
 
 /** Score at or above which an answer advances the card one ladder step */
 const SR_PASS_SCORE = 0.8;
@@ -323,9 +321,13 @@ let matchingProgressEl = null;
 /** @type {Array<object>} Undo stack for going back during quiz */
 let undoStack = [];
 
-// What the completion screen last wrote into the progress journals (session
-// log entry, Lernstand snapshot, achievements before), for undo-from-results.
-let lastSessionRecord = null;
+// What the current round has written into the progress journals so far (session
+// log entry, Lernstand snapshot). Kept up to date with every answer, so a round
+// that is left early counts too.
+let roundRecord = null;
+
+/** @type {object|null} Achievements before the results screen, for undo from there. */
+let achievementsBeforeResults = null;
 
 // ============================================================================
 // Initialization
@@ -1806,6 +1808,8 @@ function loadSavedDecks() {
  * @param {object|null} [meta] - Optional deck metadata (name, subject, learningUnit, ...)
  */
 function saveToLocalStorage(deckName, deckCards, meta = null) {
+    const before = savedDecks[deckName]?.cards;
+    if (before) carryProgressOver(deckName, before, deckCards);
     savedDecks[deckName] = meta ? { cards: deckCards, meta } : { cards: deckCards };
     try {
         localStorage.setItem('flashcardDecks', JSON.stringify(savedDecks));
@@ -1814,6 +1818,58 @@ function saveToLocalStorage(deckName, deckCards, meta = null) {
         showError('Speicher voll! Bitte lösche nicht benötigte Decks.');
         delete savedDecks[deckName];
     }
+}
+
+/**
+ * An update of a deck may reword a question, and the question is the key of a
+ * card's progress. Where exactly one card with the same answers is left on both
+ * sides, it is the same card and keeps its progress.
+ * @param {string} deckName
+ * @param {Array<object>} before - cards of the saved deck
+ * @param {Array<object>} after - cards of the new version
+ */
+function carryProgressOver(deckName, before, after) {
+    const moves = rewordedQuestions(before, after);
+    if (moves.length === 0) return;
+    for (const [from, to] of moves) {
+        const oldKey = `${deckName}|||${from}`;
+        const newKey = `${deckName}|||${to}`;
+        if (!spacedRepetitionData[oldKey] || spacedRepetitionData[newKey]) continue;
+        spacedRepetitionData[newKey] = spacedRepetitionData[oldKey];
+        delete spacedRepetitionData[oldKey];
+    }
+    saveSpacedRepetitionData();
+}
+
+/**
+ * Cards whose question the other version of the deck does not have.
+ * @param {Array<object>} cards
+ * @param {Array<object>} others
+ * @returns {Map<string, string|null>} answers (as JSON) to question; null when
+ *   several cards share the same answers
+ */
+function questionsMissingIn(cards, others) {
+    const known = new Set(others.map((c) => c.question));
+    const byContent = new Map();
+    for (const { question, answer, options, correct, pairs, code } of cards) {
+        if (known.has(question)) continue;
+        const content = JSON.stringify([answer, options, correct, pairs, code]);
+        byContent.set(content, byContent.has(content) ? null : question);
+    }
+    return byContent;
+}
+
+/**
+ * Questions that were only reworded between two versions of a deck.
+ * @param {Array<object>} before
+ * @param {Array<object>} after
+ * @returns {Array<[string, string]>} old and new question
+ */
+function rewordedQuestions(before, after) {
+    const added = questionsMissingIn(after, before);
+    return [...questionsMissingIn(before, after)]
+        .map(([content, question]) => [question, added.get(content)])
+        .filter(([from, to]) => from && to);
 }
 
 /**
@@ -2174,7 +2230,7 @@ function buildTopics() {
             topic = {
                 key,
                 title: key,
-                subtitle: subtitleParts.join(' · '),
+                subtitle: subtitleParts.join(', '),
                 decks: [],
                 totalCards: 0,
                 categories: new Map(),
@@ -2519,10 +2575,7 @@ function buildTopicFolder(topic) {
     const deleteButton = document.createElement('button');
     deleteButton.type = 'button';
     deleteButton.className = 'link-btn';
-    deleteButton.append(
-        icon('trash', 18),
-        topic.decks.length > 1 ? 'Thema löschen' : 'Deck löschen'
-    );
+    deleteButton.append(icon('trash', 18), 'Deck löschen');
     deleteButton.addEventListener('click', () => deleteSavedTopic(topic));
     tools.append(deleteButton);
     catsContainer.append(tools);
@@ -2791,8 +2844,9 @@ async function deleteSavedDeck(deckName) {
 }
 
 /**
- * Delete an entire topic (i.e. every saved deck that is grouped under it).
- * For single-deck topics this is equivalent to `deleteSavedDeck`.
+ * Delete everything grouped under one title. For the student this is one deck,
+ * also when the library stores it as several files (cards.js calls those files
+ * decks and the group a topic; on screen "Thema" always means a category).
  * @param {{title: string, decks: string[]}} topic
  */
 async function deleteSavedTopic(topic) {
@@ -2801,8 +2855,7 @@ async function deleteSavedTopic(topic) {
         await deleteSavedDeck(topic.decks[0]);
         return;
     }
-    const sourceList = topic.decks.map((d) => `• ${d}`).join('\n');
-    const msg = `Möchtest du das Thema "${topic.title}" mit allen ${topic.decks.length} Quelldateien wirklich löschen?\n\n${sourceList}`;
+    const msg = `Möchtest du das Deck „${topic.title}“ wirklich löschen?`;
     const ok = await uiConfirm(msg, { confirmText: 'Löschen', danger: true });
     if (!ok) return;
     for (const deckName of topic.decks) {
@@ -2847,7 +2900,8 @@ function initializeQuiz(loadedCards) {
     undoStack = [];
     undoBtn.disabled = true;
     sessionCalibration = [];
-    lastSessionRecord = null;
+    roundRecord = null;
+    achievementsBeforeResults = null;
 
     // Remember the starting Lernstand so the completion screen can show the gain
     rememberRoundStart();
@@ -2892,24 +2946,21 @@ function orderCardsForReview() {
     cards = ranked.map((r) => r.card);
 
     // Tell the student what this session looks like: a quiet line in the
-    // progress bar (a toast would compete with the first question).
-    const dueCount = ranked.filter((r) => r.rank.group === 0).length;
+    // progress bar (a toast would compete with the first question). Only the
+    // order is said, never when a card is due.
+    const againCount = ranked.filter((r) => r.rank.group === 0).length;
     const newCount = ranked.filter((r) => r.rank.group === 1).length;
-    sessionNoteEl.hidden = true;
-    if (dueCount + newCount < cards.length) {
-        const laterCount = cards.length - dueCount - newCount;
-        if (laterCount === cards.length) {
-            sessionNoteEl.textContent = 'Gerade ist nichts fällig: Du übst voraus.';
-        } else {
-            // A count of zero says nothing, so it is left out.
-            const first = [dueCount && `${dueCount} fällige`, newCount && `${newCount} neue`];
-            const noun = (newCount || dueCount) === 1 ? 'Karte' : 'Karten';
-            const rest =
-                laterCount === 1 ? 'eine, die noch Zeit hat' : `${laterCount}, die noch Zeit haben`;
-            sessionNoteEl.textContent = `Zuerst ${first.filter(Boolean).join(' und ')} ${noun}, dann ${rest}.`;
-        }
-        sessionNoteEl.hidden = false;
-    }
+    const first = againCount + newCount;
+    sessionNoteEl.hidden = first === 0 || first === cards.length;
+    if (sessionNoteEl.hidden) return;
+    const again =
+        againCount === 1 ? 'eine Karte zum Wiederholen' : `${againCount} Karten zum Wiederholen`;
+    const fresh = newCount === 1 ? 'eine neue' : `${newCount} neue`;
+    // A count of zero says nothing, so it is left out.
+    let text = again;
+    if (againCount === 0) text = `${fresh} ${newCount === 1 ? 'Karte' : 'Karten'}`;
+    else if (newCount > 0) text = `${again} und ${fresh}`;
+    sessionNoteEl.textContent = `Zuerst ${text}, dann der Rest.`;
 }
 
 /** Where this round started, for "vorher 64 %" and "12 mehr als vor der Runde". */
@@ -3853,7 +3904,6 @@ function evaluateIdentifyCard(card) {
             recallRating.classList.add('hidden');
             nextCardBtn.hidden = false;
         } else {
-            updateRatingIntervals(card);
             recallRating.classList.remove('hidden');
             nextCardBtn.hidden = true;
         }
@@ -4595,31 +4645,6 @@ function setScoreVerdict(score, detail) {
 }
 
 /**
- * Human wait time for the SR ladder ("10 Min", "8 Std", "3 Tage").
- * @param {number} minutes
- * @returns {string}
- */
-function formatWait(minutes) {
-    if (minutes < 60) return `${Math.round(minutes)} Min`;
-    if (minutes < 1440) return `${Math.round(minutes / 60)} Std`;
-    const days = Math.round(minutes / 1440);
-    return days === 1 ? '1 Tag' : `${days} Tage`;
-}
-
-/**
- * When the card would come back, per self-rating: in the tooltip, the buttons
- * themselves stay short.
- * @param {object} card
- */
-function updateRatingIntervals(card) {
-    const step = spacedRepetitionData[getCardKey(card)]?.step ?? 0;
-    for (const btn of recallRating.querySelectorAll('.recall-rating-btn')) {
-        const { waitMinutes } = projectSR(step, Number(btn.dataset.score));
-        btn.title = `Kommt in ${formatWait(waitMinutes)} wieder`;
-    }
-}
-
-/**
  * Flip the card to show the answer
  */
 function showAnswer() {
@@ -4698,7 +4723,6 @@ function showAnswer() {
             // which feeds the spaced-repetition ladder a finer signal than yes/no.
             // Marking the words they already had makes that comparison quick.
             if (userAnswer) renderAnswerWithHits(card.answer, userAnswer);
-            updateRatingIntervals(card);
             recallRating.classList.remove('hidden');
             nextCardBtn.hidden = true;
         }
@@ -5041,7 +5065,7 @@ function markAnswer(scoreOrBool, { fromRating = false } = {}) {
     // Update spaced repetition data
     const isFromSRBuckets = activeDecks.length === 1 && activeDecks[0] === 'SR Buckets';
     if (studyMode === 'spaced-repetition' || isFromSRBuckets) {
-        updateSpacedRepetition(card, score, currentConfidence);
+        updateSpacedRepetition(card, score, currentConfidence, fromRating);
     }
 
     // Calibration: compare the pre-answer confidence with the actual outcome.
@@ -5068,6 +5092,8 @@ function markAnswer(scoreOrBool, { fromRating = false } = {}) {
             deckStats[deckName].incorrect += 1 - score;
         }
     }
+
+    recordRound();
 
     // Celebrate once the card has turned: the result first, then the
     // confetti from it — not both flying at the same moment.
@@ -5328,11 +5354,8 @@ function showFeedback() {
     feedbackElement.classList.remove('hidden');
     cardContainer.classList.add('hidden');
 
-    const prevAchievements = structuredClone(achievements);
-    const sessionEntry = recordSession();
-    const snapshotEntry = recordLernstandSnapshot();
+    achievementsBeforeResults = structuredClone(achievements);
     renderFeedbackGamification();
-    lastSessionRecord = { sessionEntry, snapshotEntry, prevAchievements };
 
     const isFromSRBuckets = activeDecks.length === 1 && activeDecks[0] === 'SR Buckets';
     restartBtn.style.display = isFromSRBuckets ? 'none' : '';
@@ -5516,7 +5539,7 @@ function restartQuiz() {
     // Don't allow restart from SR buckets mode
     const isFromSRBuckets = activeDecks.length === 1 && activeDecks[0] === 'SR Buckets';
     if (isFromSRBuckets) {
-        showError('Bitte nutze „Zurück zur Kartenverwaltung“, um andere Stufen auszuwählen.');
+        showError('Bitte nutze „Zurück zur Kartenverwaltung“, um andere Karten auszuwählen.');
         return;
     }
 
@@ -5536,6 +5559,8 @@ function restartQuiz() {
     undoStack = [];
     undoBtn.disabled = true;
     sessionCalibration = [];
+    roundRecord = null;
+    achievementsBeforeResults = null;
     rememberRoundStart();
 
     // Reshuffle and re-order by review urgency for the repeat run
@@ -5571,7 +5596,7 @@ function resetAndUpload() {
     // Don't allow upload from SR buckets mode
     const isFromSRBuckets = activeDecks.length === 1 && activeDecks[0] === 'SR Buckets';
     if (isFromSRBuckets) {
-        showError('Bitte nutze „Zurück zur Kartenverwaltung“, um andere Stufen auszuwählen.');
+        showError('Bitte nutze „Zurück zur Kartenverwaltung“, um andere Karten auszuwählen.');
         return;
     }
 
@@ -5625,17 +5650,20 @@ function getCardKey(card) {
 /**
  * Pure projection of the ladder: given the current step and an answer score,
  * return the resulting step and how long to wait before the next review.
- *   - score ≈ 1   → skip ahead two steps (mastered, like Anki's "Easy")
+ *   - score ≈ 1   → skip ahead two steps if that is confirmed, else one step:
+ *                   a single right tick may have been a guess
  *   - score ≥ 0.8 → advance one step
  *   - 0.5–0.8     → keep step, review at half the interval (partial recall)
  *   - score < 0.5 → reset to the first step
  * @param {number} step - current ladder step
  * @param {number} score - answer score 0..1
+ * @param {boolean} [confirmed] - the student rated the card "Einfach", or knew
+ *   it the last time too
  * @returns {{step: number, waitMinutes: number}}
  */
-function projectSR(step, score) {
+function projectSR(step, score, confirmed = false) {
     const maxStep = SR_STEP_MINUTES.length - 1;
-    if (score >= 0.999) {
+    if (score >= 0.999 && confirmed) {
         const newStep = Math.min(step + 2, maxStep);
         return { step: newStep, waitMinutes: SR_STEP_MINUTES[newStep] };
     }
@@ -5657,8 +5685,9 @@ function projectSR(step, score) {
  * @param {object} card - Card object
  * @param {number} score - answer score 0..1
  * @param {number|null} [confidence] - pre-answer self-rated confidence (1-3), null if not captured
+ * @param {boolean} [selfRated] - the student rated the card ("Einfach"), the app did not check it
  */
-function updateSpacedRepetition(card, score, confidence = null) {
+function updateSpacedRepetition(card, score, confidence = null, selfRated = false) {
     const key = getCardKey(card);
     const now = new Date();
     const data = spacedRepetitionData[key] ?? {
@@ -5674,6 +5703,7 @@ function updateSpacedRepetition(card, score, confidence = null) {
     if (!data.confHistory) data.confHistory = [];
     if (data.step === undefined) data.step = migrateLegacyInterval(data.interval);
 
+    const confirmed = selfRated || data.history.at(-1) >= SR_PASS_SCORE;
     data.history.push(score);
     // Keep confHistory index-aligned with history: back-fill null for any older
     // answers recorded before calibration existed, then append this one.
@@ -5681,7 +5711,7 @@ function updateSpacedRepetition(card, score, confidence = null) {
     data.confHistory.push(confidence);
     data.repetitions = (data.repetitions ?? 0) + 1;
 
-    const projected = projectSR(data.step, score);
+    const projected = projectSR(data.step, score, confirmed);
     data.step = projected.step;
     data.lastReview = now;
     data.nextReview = new Date(now.getTime() + projected.waitMinutes * 60 * 1000);
@@ -6043,12 +6073,15 @@ function undoLastAnswer() {
 
     const snapshot = undoStack.pop();
 
-    // If on feedback screen, restore card view — and take back what the
-    // completion screen recorded, or finishing again would log it twice.
+    // If on feedback screen, restore card view — and take back the milestones
+    // of the completion screen: finishing again awards them afresh.
     if (!feedbackElement.classList.contains('hidden')) {
         feedbackElement.classList.add('hidden');
         cardContainer.classList.remove('hidden');
-        rollbackSessionRecord();
+        if (achievementsBeforeResults) {
+            achievements = achievementsBeforeResults;
+            achievementsBeforeResults = null;
+        }
     }
 
     // Restore global counters
@@ -6078,6 +6111,7 @@ function undoLastAnswer() {
     answeredCards[snapshot.cardIndex] = null;
     currentCardIndex = snapshot.cardIndex;
     isAnswered = false;
+    recordRound();
 
     // Update UI
     undoBtn.disabled = undoStack.length === 0;
@@ -6487,14 +6521,13 @@ function startBookViewFromDecks() {
 
 /**
  * Open book view for a specific SR bucket interval
- * @param {number} interval - The bucket interval in days
- * @param step
+ * @param {number} level - 0–3
  */
-function openBookViewForBucket(step) {
+function openBookViewForBucket(level) {
     const cardsInBucket = [];
 
     for (const [key, data] of Object.entries(spacedRepetitionData)) {
-        if ((data.step ?? 0) === step) {
+        if (managedLevel(data) === level) {
             const card = getCardFromKey(key);
             if (card) {
                 cardsInBucket.push(card);
@@ -6503,13 +6536,13 @@ function openBookViewForBucket(step) {
     }
 
     if (cardsInBucket.length === 0) {
-        showMessage('Keine Karten in dieser Stufe gefunden.');
+        showMessage('Hier sind gerade keine Karten.');
         return;
     }
 
-    const label = getStepLabel(step);
+    const label = LEVEL_WORDS[level];
     progressView.classList.add('hidden');
-    openBookView(cardsInBucket, `${label} — ${cardsInBucket.length} Karten`);
+    openBookView(cardsInBucket, `${label} — ${formatCardCount(cardsInBucket.length)}`);
 }
 
 // ============================================================================
@@ -6526,7 +6559,7 @@ function setupSrBucketDelegation() {
     srBucketsDisplay.addEventListener('click', (e) => {
         const actionEl = e.target.closest('[data-action]');
         if (!actionEl || !srBucketsDisplay.contains(actionEl)) return;
-        const step = Number(actionEl.dataset.step);
+        const level = Number(actionEl.dataset.level);
         switch (actionEl.dataset.action) {
             case 'move': {
                 handleMoveSRCard(actionEl);
@@ -6537,16 +6570,16 @@ function setupSrBucketDelegation() {
                 break;
             }
             case 'book': {
-                openBookViewForBucket(step);
+                openBookViewForBucket(level);
                 break;
             }
             case 'toggle-select': {
                 // The native checkbox toggle already fired; mirror it onto the bucket.
-                toggleBucketSelection(step);
+                toggleBucketSelection(level);
                 break;
             }
             case 'toggle-expand': {
-                toggleBucketExpansion(step);
+                toggleBucketExpansion(level);
                 break;
             }
             // No default
@@ -6555,18 +6588,18 @@ function setupSrBucketDelegation() {
 }
 
 /**
- * Render the "Karten verwalten" bucket list in the hub.
+ * Render the "Karten verwalten" bucket list in the hub, one bucket per level.
  */
 function displaySpacedRepetitionBuckets() {
     // Save current expanded and selected state before overwriting
-    const expandedSteps = new Set(
+    const expandedLevels = new Set(
         [...document.querySelectorAll('.sr-bucket-cards.expanded')].map((el) =>
             Number.parseInt(el.id.replace('bucket-cards-', ''))
         )
     );
-    const selectedSteps = new Set(
+    const selectedLevels = new Set(
         [...document.querySelectorAll('.sr-bucket.selected')].map((el) =>
-            Number.parseInt(el.dataset.step)
+            Number.parseInt(el.dataset.level)
         )
     );
 
@@ -6578,72 +6611,66 @@ function displaySpacedRepetitionBuckets() {
         return;
     }
 
-    // Group cards by ladder step
+    // Group cards by how well they sit, the same four levels as everywhere
     const buckets = {};
-    const now = new Date();
     for (const [key, data] of Object.entries(spacedRepetitionData)) {
-        const stepKey = data.step ?? 0;
-        if (!buckets[stepKey]) {
-            buckets[stepKey] = [];
+        const levelKey = managedLevel(data);
+        if (!buckets[levelKey]) {
+            buckets[levelKey] = [];
         }
 
         // Parse the card from the key. An orphan (deck deleted, question
         // reworded) is still listed, so it can be removed, but not practised.
         const card = getCardFromKey(key);
-        buckets[stepKey].push({
+        buckets[levelKey].push({
             key,
             card: card || {
                 question: key.split('|||').slice(1).join('|||') || 'Unbekannte Frage',
             },
             orphan: !card,
-            data,
-            isOverdue: data.nextReview <= now,
         });
     }
 
-    // Sort buckets by step
-    const sortedSteps = Object.keys(buckets)
+    // What needs practice comes first
+    const sortedLevels = Object.keys(buckets)
         .map(Number)
         .toSorted((a, b) => a - b);
 
     // Build HTML
     let html = '';
-    for (const step of sortedSteps) {
-        const cards = buckets[step];
-        const stepLabel = getStepLabel(step);
-        const overdueCount = cards.filter((c) => c.isOverdue && !c.orphan).length;
+    for (const level of sortedLevels) {
+        const cards = buckets[level];
+        const word = LEVEL_WORDS[level];
         // Only cards that still exist can be practised ("… Karten üben").
         const playable = cards.filter((c) => !c.orphan).length;
         const orphans = cards.length - playable;
-        const orphanNote = orphans > 0 ? ` · ${orphans} nicht mehr im Deck` : '';
+        const orphanNote = orphans > 0 ? `, ${orphans} nicht mehr im Deck` : '';
 
-        const isExpanded = expandedSteps.has(step) ? 'expanded' : '';
-        const isSelected = selectedSteps.has(step) ? 'selected' : '';
-        const isChecked = selectedSteps.has(step) ? 'checked' : '';
+        const isExpanded = expandedLevels.has(level) ? 'expanded' : '';
+        const isSelected = selectedLevels.has(level) ? 'selected' : '';
+        const isChecked = selectedLevels.has(level) ? 'checked' : '';
 
         html += `
-            <div class="sr-bucket ${isSelected}" data-step="${step}" data-count="${playable}">
-                <div class="sr-bucket-header" data-action="toggle-expand" data-step="${step}">
-                    <input type="checkbox" class="sr-bucket-checkbox" data-action="toggle-select" data-step="${step}" ${isChecked} aria-label="${stepLabel} zum Üben auswählen">
-                    <button type="button" class="sr-bucket-toggle" data-action="toggle-expand" data-step="${step}" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-controls="bucket-cards-${step}">
-                        <span class="sr-bucket-title">${stepLabel}</span>
-                        <span class="sr-bucket-sub"><span class="sr-bucket-count">${formatCardCount(playable)}${overdueCount > 0 ? ` · ${overdueCount} fällig` : ''}${orphanNote}</span></span>
+            <div class="sr-bucket ${isSelected}" data-level="${level}" data-count="${playable}">
+                <div class="sr-bucket-header" data-action="toggle-expand" data-level="${level}">
+                    <input type="checkbox" class="sr-bucket-checkbox" data-action="toggle-select" data-level="${level}" ${isChecked} aria-label="${word} zum Üben auswählen">
+                    ${globalThis.symbols.levelMark(level, 24).outerHTML}
+                    <button type="button" class="sr-bucket-toggle" data-action="toggle-expand" data-level="${level}" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-controls="bucket-cards-${level}">
+                        <span class="sr-bucket-title">${word}</span>
+                        <span class="sr-bucket-sub"><span class="sr-bucket-count">${formatCardCount(playable)}${orphanNote}</span></span>
                     </button>
-                    <button type="button" class="sr-bucket-book-btn" data-action="book" data-step="${step}" title="Im Lesemodus ansehen" aria-label="${stepLabel} im Lesemodus ansehen">${globalThis.symbols.icon('book').outerHTML}</button>
+                    <button type="button" class="sr-bucket-book-btn" data-action="book" data-level="${level}" title="Im Lesemodus ansehen" aria-label="${word} im Lesemodus ansehen">${globalThis.symbols.icon('book').outerHTML}</button>
                 </div>
-                <div class="sr-bucket-cards ${isExpanded}" id="bucket-cards-${step}">
+                <div class="sr-bucket-cards ${isExpanded}" id="bucket-cards-${level}">
                     ${cards
                         .map(
-                            ({ key, card, data, isOverdue, orphan }) => `
+                            ({ key, card, orphan }) => `
                         <div class="sr-card-item" data-card-key="${encodeURIComponent(key)}">
                             <div class="sr-card-question">${sanitizeHTML(card.question || 'Unbekannte Frage')}</div>
                             ${orphan ? '<div class="sr-card-orphan">Nicht mehr im Deck – „Aufräumen“ entfernt den Eintrag.</div>' : ''}
                             <div class="sr-card-meta">
-                                <span class="sr-card-next-review ${isOverdue ? 'sr-overdue' : 'sr-on-time'}">
-                                    ${isOverdue ? 'Fällig' : `Kommt ${formatDate(data.nextReview)} wieder`}
-                                </span>
                                 <div class="sr-card-actions">
-                                    <button type="button" class="link-btn" data-action="move" data-step="${step}" title="Zu anderer Stufe verschieben">
+                                    <button type="button" class="link-btn" data-action="move" data-level="${level}" title="Anders einordnen">
                                         Verschieben
                                     </button>
                                     <button type="button" class="link-btn" data-action="delete" title="Aus der Wiederholung entfernen (der Lernfortschritt dieser Karte wird gelöscht)">
@@ -6674,33 +6701,32 @@ function formatCardCount(n) {
 }
 
 /**
- * A stage by its waiting time. No adjectives: "wackelt" and "sitzt" belong to
- * the levels, which follow the answers, not the calendar.
- * @param {number} step - 0-based ladder step
- * @returns {string}
+ * The level a practised card is listed under in "Karten verwalten".
+ * @param {object} data - SR entry
+ * @returns {0|1|2|3}
  */
-function getStepLabel(step) {
-    return `Stufe ${step + 1}: wieder nach ${SR_STEP_LABELS[step] ?? '–'}`;
+function managedLevel(data) {
+    return cardLevel(data) ?? 0;
 }
 
 /**
  * Toggle bucket expansion
- * @param step
+ * @param {number} level - 0–3
  */
-function toggleBucketExpansion(step) {
-    const cardsContainer = document.querySelector(`#bucket-cards-${step}`);
+function toggleBucketExpansion(level) {
+    const cardsContainer = document.querySelector(`#bucket-cards-${level}`);
     const expanded = cardsContainer.classList.toggle('expanded');
     document
-        .querySelector(`.sr-bucket-toggle[data-step="${step}"]`)
+        .querySelector(`.sr-bucket-toggle[data-level="${level}"]`)
         ?.setAttribute('aria-expanded', String(expanded));
 }
 
 /**
  * Toggle bucket selection
- * @param step
+ * @param {number} level - 0–3
  */
-function toggleBucketSelection(step) {
-    const bucket = document.querySelector(`.sr-bucket[data-step="${step}"]`);
+function toggleBucketSelection(level) {
+    const bucket = document.querySelector(`.sr-bucket[data-level="${level}"]`);
     bucket.classList.toggle('selected');
     updateStartBucketButton();
 }
@@ -6713,7 +6739,7 @@ function updateStartBucketButton() {
     const cardCount = selected.reduce((n, el) => n + Number(el.dataset.count || 0), 0);
     startSelectedBucketsBtn.disabled = cardCount === 0;
     startSelectedBucketsBtn.textContent =
-        cardCount > 0 ? `${formatCardCount(cardCount)} üben` : 'Ausgewählte Stufen üben';
+        cardCount > 0 ? `${formatCardCount(cardCount)} üben` : 'Ausgewählte Karten üben';
 }
 
 /**
@@ -6746,16 +6772,16 @@ function deselectAllSRBuckets() {
 function startSelectedBuckets() {
     const selectedBuckets = [...document.querySelectorAll('.sr-bucket.selected')];
     if (selectedBuckets.length === 0) {
-        showError('Bitte wähle mindestens einen Bucket aus.');
+        showError('Bitte wähle mindestens eine Gruppe aus.');
         return;
     }
 
     // Collect all cards from selected buckets
     const selectedCards = [];
     for (const bucket of selectedBuckets) {
-        const step = Number.parseInt(bucket.dataset.step);
+        const level = Number.parseInt(bucket.dataset.level);
         for (const [key, data] of Object.entries(spacedRepetitionData)) {
-            if ((data.step ?? 0) === step) {
+            if (managedLevel(data) === level) {
                 const card = getCardFromKey(key);
                 if (card) {
                     // Add sourceDeck to maintain compatibility with quiz system
@@ -6769,21 +6795,15 @@ function startSelectedBuckets() {
     }
 
     if (selectedCards.length === 0) {
-        showError('Keine Karten in den ausgewählten Buckets gefunden.');
+        showError('In deiner Auswahl sind gerade keine Karten.');
         return;
     }
 
-    // Sort cards by ladder step (bucket order) then by nextReview within each bucket
+    // The weakest level first, within a level the card that has waited longest
     selectedCards.sort((a, b) => {
-        const aData = spacedRepetitionData[getCardKey(a)];
-        const bData = spacedRepetitionData[getCardKey(b)];
-
-        if ((aData.step ?? 0) !== (bData.step ?? 0)) {
-            return (aData.step ?? 0) - (bData.step ?? 0);
-        }
-
-        // Within same step, sort by nextReview date (most overdue first)
-        return new Date(aData.nextReview) - new Date(bData.nextReview);
+        const x = spacedRepetitionData[getCardKey(a)];
+        const y = spacedRepetitionData[getCardKey(b)];
+        return managedLevel(x) - managedLevel(y) || new Date(x.nextReview) - new Date(y.nextReview);
     });
 
     // Set active decks for title display
@@ -6816,8 +6836,7 @@ function startSelectedBuckets() {
 function handleMoveSRCard(button) {
     const cardItem = button.closest('.sr-card-item');
     const cardKey = decodeURIComponent(cardItem.dataset.cardKey);
-    const currentStep = Number.parseInt(button.dataset.step);
-    moveSRCard(cardKey, currentStep);
+    moveSRCard(cardKey, Number.parseInt(button.dataset.level));
 }
 
 /**
@@ -6831,40 +6850,55 @@ function handleDeleteSRCard(button) {
 }
 
 /**
- * Move a card to a different interval bucket
- * @param cardKey
- * @param currentInterval
- * @param currentStep
+ * File a card under another level. The level follows from the answers, so this
+ * counts like the last three answers rated that way (see cardKnowledge).
+ * @param {string} cardKey
+ * @param {number} currentLevel - 0–3
  */
-async function moveSRCard(cardKey, currentStep) {
-    const legend = SR_STEP_LABELS.map((label, i) => `${i + 1} = ${label}`).join(' · ');
-    const input = await uiPrompt(
-        `Karte zu welcher Stufe verschieben? (1-${SR_STEP_MINUTES.length})\n${legend}`,
-        String(currentStep + 1),
-        { confirmText: 'Verschieben' }
-    );
+async function moveSRCard(cardKey, currentLevel) {
+    const legend = LEVEL_WORDS.map((word, i) => `${i + 1} = ${word}`).join(', ');
+    const input = await uiPrompt(`Wie gut sitzt die Karte?\n${legend}`, String(currentLevel + 1), {
+        confirmText: 'Verschieben',
+    });
 
     if (input === null) return; // Cancelled
 
-    const stepNumber = Number.parseInt(input.trim());
-    if (Number.isNaN(stepNumber) || stepNumber < 1 || stepNumber > SR_STEP_MINUTES.length) {
-        showError(`Bitte gib eine Stufe von 1 bis ${SR_STEP_MINUTES.length} ein.`);
+    const level = Number.parseInt(input.trim()) - 1;
+    if (!LEVEL_WORDS[level]) {
+        showError(`Bitte gib eine Zahl von 1 bis ${LEVEL_WORDS.length} ein.`);
         return;
     }
 
-    if (spacedRepetitionData[cardKey]) {
-        const step = stepNumber - 1;
-        spacedRepetitionData[cardKey].step = step;
-        spacedRepetitionData[cardKey].nextReview = new Date(
-            Date.now() + SR_STEP_MINUTES[step] * 60 * 1000
-        );
-
-        saveSpacedRepetitionData();
-        displaySpacedRepetitionBuckets();
-        showMessage(`Karte zu Stufe ${stepNumber} (${SR_STEP_LABELS[step]}) verschoben.`);
-    } else {
+    const data = spacedRepetitionData[cardKey];
+    if (!data) {
         showError('Karte wurde nicht gefunden.');
+        return;
     }
+    Object.assign(data, filedUnder(data, level));
+    saveSpacedRepetitionData();
+    displaySpacedRepetitionBuckets();
+    showMessage(`Karte zu „${LEVEL_WORDS[level]}“ verschoben.`);
+}
+
+/**
+ * @param {{history?: number[], confHistory?: Array<number|null>}} data - SR entry
+ * @param {0|1|2|3} level
+ * @returns {{history: number[], confHistory: Array<number|null>, step: number, nextReview: Date}}
+ *   what to change so that cardLevel gives this level
+ */
+function filedUnder(data, level) {
+    const score = [0, 0.6, 0.85, 1][level];
+    const { step, waitMinutes } = projectSR(0, score, true);
+    const history = [...(data.history ?? []), score, score, score];
+    // Aligned with the history; these answers had no self-estimate.
+    const confHistory = [...(data.confHistory ?? [])];
+    while (confHistory.length < history.length) confHistory.push(null);
+    return {
+        history,
+        confHistory,
+        step,
+        nextReview: new Date(Date.now() + waitMinutes * 60 * 1000),
+    };
 }
 
 /**
@@ -6969,22 +7003,6 @@ function getCardFromKey(key) {
     return null;
 }
 
-/**
- * Format date for display
- * @param date
- */
-function formatDate(date) {
-    const diffMinutes = Math.round((date - Date.now()) / 60_000);
-
-    if (diffMinutes <= 0) return 'Überfällig';
-    if (diffMinutes < 60) return `in ${diffMinutes} Min`;
-    const diffHours = Math.round(diffMinutes / 60);
-    if (diffHours < 24) return `in ${diffHours} Std`;
-    const diffDays = Math.round(diffHours / 24);
-    if (diffDays === 1) return 'morgen';
-    return `in ${diffDays} Tagen`;
-}
-
 // ============================================================================
 // Progress & Meta-Assessment (the "Lernreise")
 // ============================================================================
@@ -7069,20 +7087,7 @@ function computeCalibration(deckNames) {
 }
 
 /**
- * Count of cards whose next review is due now.
- * @param {string[]} [deckNames] Restrict to these decks; omit for the whole library.
- */
-function countDueCards(deckNames) {
-    const now = new Date();
-    // Library-wide, only cards that still exist: an entry left by a deleted
-    // deck or a reworded question can never be studied, so it is never "due".
-    return srDataForDecks(deckNames ?? Object.keys(savedDecks)).filter(
-        (d) => new Date(d.nextReview) <= now
-    ).length;
-}
-
-/**
- * Append a snapshot of overall Lernstand after a completed session, so the
+ * Append a snapshot of overall Lernstand for the current round, so the
  * journey curve grows per session (and therefore within a single cram day, not
  * only across calendar days). No-op until at least one card has been studied.
  */
@@ -7109,11 +7114,10 @@ function recordLernstandSnapshot() {
     };
     lernstandHistory.push(entry);
     if (lernstandHistory.length > 120) lernstandHistory = lernstandHistory.slice(-120);
-    persistToStorage('lernstandHistory', JSON.stringify(lernstandHistory));
     return entry;
 }
 
-/** Append a record of the session that just finished. */
+/** Append a record of the current round: the cards answered so far. */
 function recordSession() {
     const cardsAnswered = answeredCards.filter((a) => a !== null).length;
     if (cardsAnswered === 0) return null;
@@ -7133,25 +7137,25 @@ function recordSession() {
     };
     sessionHistory.push(entry);
     if (sessionHistory.length > 50) sessionHistory = sessionHistory.slice(-50);
-    persistToStorage('sessionHistory', JSON.stringify(sessionHistory));
     return entry;
 }
 
 /**
- * Undo from the completion screen: remove what that screen recorded (session
- * log entry, Lernstand snapshot, achievement changes). Finishing the session
- * again records it afresh with the corrected answers.
+ * Bring the progress journals up to the last answer: the round has one entry in
+ * the session log and one Lernstand snapshot, and both are replaced with every
+ * answer. However the student leaves (back button, closed tab, empty battery),
+ * the cards played so far count. Undoing the only answer removes both.
  */
-function rollbackSessionRecord() {
-    if (!lastSessionRecord) return;
-    const { sessionEntry, snapshotEntry, prevAchievements } = lastSessionRecord;
-    lastSessionRecord = null;
-    if (sessionEntry) sessionHistory = sessionHistory.filter((e) => e !== sessionEntry);
-    if (snapshotEntry) {
+function recordRound() {
+    if (roundRecord) {
+        const { sessionEntry, snapshotEntry } = roundRecord;
+        sessionHistory = sessionHistory.filter((e) => e !== sessionEntry);
         lernstandHistory = lernstandHistory.filter((e) => e !== snapshotEntry);
-        persistToStorage('lernstandHistory', JSON.stringify(lernstandHistory));
     }
-    achievements = prevAchievements;
+    const sessionEntry = recordSession();
+    const snapshotEntry = sessionEntry ? recordLernstandSnapshot() : null;
+    roundRecord = sessionEntry ? { sessionEntry, snapshotEntry } : null;
+    persistToStorage('lernstandHistory', JSON.stringify(lernstandHistory));
     saveProgressData();
 }
 
@@ -7216,7 +7220,7 @@ function renderFeedbackGamification() {
 }
 
 /**
- * One line above the decks: the Lernstand, what is due, the way to the details.
+ * One line above the decks: what sits, the Lernstand, the way to the details.
  */
 function renderMenuSummary() {
     const el = document.querySelector('#menu-summary');
@@ -7227,11 +7231,12 @@ function renderMenuSummary() {
         el.innerHTML = '';
         return;
     }
-    const { percent, attempted } = computeDeckKnowledge(allDecks);
+    const { percent, attempted, total } = computeDeckKnowledge(allDecks);
+    const sitting = countLevels(cardKeysOf(allDecks)).levels[3];
     const facts =
         attempted === 0
             ? 'Noch nichts geübt'
-            : `<strong>${countDueCards()}</strong> fällig · Lernstand <strong>${percent} %</strong>`;
+            : `<strong>${sitting}</strong> von ${total} Karten sitzen, Lernstand <strong>${percent} %</strong>`;
     el.innerHTML = `
         <p>${facts}</p>
         <button type="button" class="push-quiet" id="open-progress">Fortschritt</button>
@@ -7358,7 +7363,7 @@ function renderProgressView() {
                 <p class="goal-now">${overall.percent} %</p>
             </div>
             ${goalBarHTML(overall.percent, target)}
-            <p>${overall.attempted} von ${overall.total} Karten geübt, ${countDueCards(srScope)} fällig</p>
+            <p>${overall.attempted} von ${overall.total} Karten geübt</p>
             ${progressExam(scopeDecks, isAll)}
         </section>
         <section class="progress-section"><h2>Lernstand nach jeder Runde</h2>${progressTrend(trendPoints, target)}</section>
@@ -7603,7 +7608,7 @@ function progressWeakSpots(allDecks) {
     const manyTopics = new Set(groups.map((g) => g.topic)).size > 1;
     const label = (g) => {
         if (g.cat === '__uncategorized__') return manyTopics ? g.topic : 'Allgemein';
-        return manyTopics ? `${g.topic} · ${g.cat}` : g.cat;
+        return manyTopics ? `${g.topic}: ${g.cat}` : g.cat;
     };
     const arr = groups.sort((a, b) => a.percent - b.percent).slice(0, 6);
     const rows = arr
@@ -7620,9 +7625,9 @@ function progressWeakSpots(allDecks) {
         .slice(0, 3)
         .map((g) => ({ decks: g.decks, cat: g.cat }));
     // When the drill-in covers every listed category, "the weakest" is moot.
-    let btnLabel = `Die ${weakest.length} schwächsten Kategorien üben`;
+    let btnLabel = `Die ${weakest.length} schwächsten Themen üben`;
     if (weakest.length === groups.length) btnLabel = 'Diese Karten üben';
-    else if (weakest.length === 1) btnLabel = 'Schwächste Kategorie üben';
+    else if (weakest.length === 1) btnLabel = 'Schwächstes Thema üben';
     const btn =
         weakest.length > 0
             ? `<button type="button" class="push" id="study-weakest" data-groups="${encodeURIComponent(JSON.stringify(weakest))}">${btnLabel}</button>`
@@ -7673,7 +7678,7 @@ function progressSessions(deckNames) {
         sessions = sessions.filter((s) => (s.deckNames || []).some((d) => scoped.has(d)));
     }
     if (sessions.length === 0) {
-        return '<p class="progress-empty">Noch keine Runde bis zum Ende gespielt.</p>';
+        return '<p class="progress-empty">Noch keine Runde gespielt.</p>';
     }
     const confLabels = ['', 'niedrig', 'mittel', 'hoch'];
     const rows = sessions
@@ -7686,12 +7691,12 @@ function progressSessions(deckNames) {
                 d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
             const conf =
                 typeof s.avgConfidence === 'number'
-                    ? ` · Sicherheit ${confLabels[Math.round(s.avgConfidence)] ?? ''}`
+                    ? `, Sicherheit ${confLabels[Math.round(s.avgConfidence)] ?? ''}`
                     : '';
             return `<div class="session-row">
                 <span class="session-date">${when}</span>
                 <span class="session-decks">${sanitizeHTML(sessionDecksLabel(s.deckNames))}</span>
-                <span class="session-meta">${Number(s.cardsAnswered) || 0} Karten · ${Number(s.avgScore) || 0} %${conf}</span>
+                <span class="session-meta">${formatCardCount(Number(s.cardsAnswered) || 0)}, ${Number(s.avgScore) || 0} %${conf}</span>
             </div>`;
         })
         .join('');
@@ -7724,7 +7729,7 @@ function progressExam(allDecks, includePicker = true) {
     let countdown = '';
     if (examDate) {
         const days = daysUntil(examDate);
-        const lernstand = ` · Lernstand <strong>${overall.percent} %</strong>`;
+        const lernstand = `, Lernstand <strong>${overall.percent} %</strong>`;
         let when;
         if (days < 0) when = 'Der Prüfungstermin liegt in der Vergangenheit.';
         else if (days === 0) when = `<strong>Heute</strong> ist die Prüfung${lernstand}`;
@@ -7793,6 +7798,8 @@ function startCategoryFocus(groups) {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         projectSR,
+        filedUnder,
+        rewordedQuestions,
         cardKnowledge,
         cardLevel,
         percentLevel,

@@ -48,7 +48,7 @@ const FACET_DEFS = [
     // inside meta. Default-collapsed because the value list is long
     // (often one entry per deck-section) and would otherwise dominate
     // the sidebar.
-    { key: 'categories', label: 'Kategorien', defaultOpen: false },
+    { key: 'categories', label: 'Themen', defaultOpen: false },
 ];
 
 /**

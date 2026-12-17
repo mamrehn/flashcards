@@ -12,6 +12,8 @@ const { codeParts, textWithoutMarks } = require('../sanitize.js');
 
 const {
     projectSR,
+    filedUnder,
+    rewordedQuestions,
     cardKnowledge,
     cardLevel,
     percentLevel,
@@ -49,8 +51,9 @@ const {
 // A tiny but structurally valid inline image data URI for media tests.
 const IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
 
-test('projectSR: perfect recall jumps two ladder steps', () => {
-    assert.deepEqual(projectSR(0, 1), { step: 2, waitMinutes: SR_STEP_MINUTES[2] });
+test('projectSR: a confirmed right answer jumps two ladder steps, a single one goes one', () => {
+    assert.deepEqual(projectSR(0, 1, true), { step: 2, waitMinutes: SR_STEP_MINUTES[2] });
+    assert.deepEqual(projectSR(0, 1), { step: 1, waitMinutes: SR_STEP_MINUTES[1] });
 });
 
 test('projectSR: a pass advances one step', () => {
@@ -175,16 +178,50 @@ test('validateCards: keeps valid shapes, drops invalid, then de-duplicates', () 
 
 test('cardLevel: one scale for the round bar, the card box and "x von y sitzen"', () => {
     // What a single answer does, from the ladder step it leads to (projectSR).
-    const after = (score) => cardLevel({ history: [score], step: projectSR(0, score).step });
+    const after = (score, selfRated) =>
+        cardLevel({ history: [score], step: projectSR(0, score, selfRated).step });
     assert.equal(after(0), 0, 'Nochmal → Üben');
     assert.equal(after(0.6), 1, 'Schwer → Wackelt');
     assert.equal(after(0.85), 2, 'Gut → Fast');
-    assert.equal(after(1), 3, 'Einfach or right → Sitzt');
+    assert.equal(after(1, true), 3, 'Einfach → Sitzt');
+    assert.equal(after(1), 2, 'right once, checked by the app → Fast');
+    const { step } = projectSR(projectSR(0, 1).step, 1, true);
+    assert.equal(cardLevel({ history: [1, 1], step }), 3, 'right twice in a row → Sitzt');
 
     assert.equal(cardLevel({ history: [0, 1], step: 2 }), 2, 'wrong before, right now → Fast');
     assert.equal(cardLevel({ history: [1, 1, 0], step: 0 }), 0, 'wrong now → Üben');
     assert.equal(cardLevel({ history: [] }), null, 'never practised');
     assert.equal(cardLevel(), null);
+});
+
+test('filedUnder: a card moved by hand lands on the level that was picked', () => {
+    for (const history of [[], [0, 0, 0], [1, 1, 1]]) {
+        for (const level of [0, 1, 2, 3]) {
+            const data = { history, step: 4, confHistory: [3] };
+            const moved = { ...data, ...filedUnder(data, level) };
+            assert.equal(cardLevel(moved), level);
+            assert.equal(moved.confHistory.length, moved.history.length);
+        }
+    }
+});
+
+test('rewordedQuestions: the same answers under a new question, only if unambiguous', () => {
+    const before = [
+        { question: 'Nennen Sie zwei Farben.', answer: 'Rot, Blau' },
+        { question: 'Bleibt', answer: '1' },
+        { question: 'Ja oder nein A?', options: ['ja', 'nein'], correct: [0] },
+        { question: 'Ja oder nein B?', options: ['ja', 'nein'], correct: [0] },
+        { question: 'Fällt weg', answer: 'x' },
+    ];
+    const after = [
+        { question: 'Nenne zwei Farben.', answer: 'Rot, Blau' },
+        { question: 'Bleibt', answer: '1' },
+        { question: 'Ja oder nein C?', options: ['ja', 'nein'], correct: [0] },
+        { question: 'Ganz neu', answer: 'y' },
+    ];
+    assert.deepEqual(rewordedQuestions(before, after), [
+        ['Nennen Sie zwei Farben.', 'Nenne zwei Farben.'],
+    ]);
 });
 
 test('percentLevel: the goal is the border to "sitzt"', () => {
