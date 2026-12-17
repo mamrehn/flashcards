@@ -830,7 +830,7 @@ body.player-in-game .header :is(.back-link, .header-title) {
 }
 
 .toast-notification.toast-error {
-    border-left: 8px solid var(--level-0);
+    border-left: 8px solid var(--problem);
 }
 
 /* ── Motion ─────────────────────────────────────────────────────────────── */

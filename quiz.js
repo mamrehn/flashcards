@@ -1690,10 +1690,17 @@ function answerRow(text, state) {
     const li = make('li', 'answer-row');
     li.dataset.state = state;
     li.append(optionTextSpan(text, playerCurrentCodeLanguage));
-    const words = { found: 'gefunden', missed: 'hat gefehlt', extra: 'passt nicht' };
+    const words = { found: 'deine Wahl', missed: 'auch richtig', extra: 'deine Wahl' };
     if (words[state]) {
         const word = make('small', '', words[state]);
-        if (state === 'found') word.append(globalThis.symbols.levelMark(3, 24, 'check'));
+        const marks = { found: [3, 'check', 'Richtig'], extra: [0, 'lens', 'Nicht richtig'] };
+        if (marks[state]) {
+            const [level, sign, name] = marks[state];
+            const mark = globalThis.symbols.levelMark(level, 24, sign);
+            mark.setAttribute('role', 'img');
+            mark.setAttribute('aria-label', name);
+            word.append(mark);
+        }
         li.append(word);
     }
     return li;
@@ -1720,21 +1727,22 @@ function verdictOf(found, rights, chosen) {
 }
 
 /**
- * The line under the verdict: how many were found, or what follows below.
+ * The line under the verdict, or what follows below. It counts out of all that
+ * is right or chosen, like the score: an extra tick shows too, so the count is
+ * only full when the answer is perfect.
  * @param {string} state
- * @param {{found: number, wrong: number, rights: number, matching: boolean}} n
+ * @param {{found: number, chosen: number, rights: number, matching: boolean}} n
  * @returns {string}
  */
-function verdictLine(state, { found, wrong, rights, matching }) {
+function verdictLine(state, { found, chosen, rights, matching }) {
     if (state === 'correct') {
         if (rights === 1) return '';
-        return `${capitalize(allOf(rights))} ${matching ? 'Paare ' : ''}gefunden.`;
+        return `${capitalize(allOf(rights))} ${matching ? 'Paare richtig' : 'richtig ausgewählt'}.`;
     }
     if (state === 'partial') {
-        const extra = wrong === 1 ? '1 passt nicht' : `${wrong} passen nicht`;
-        if (rights === 1) return `Gefunden, aber ${extra}`;
-        const count = found === rights ? capitalize(allOf(rights)) : `${found} von ${rights}`;
-        return wrong > 0 ? `${count} gefunden, ${extra}` : `${count} gefunden`;
+        return matching
+            ? `${found} von ${Math.max(rights, chosen)} Paaren richtig`
+            : `${found} von ${rights + chosen - found} richtig ausgewählt`;
     }
     return rights === 1 ? 'Richtig ist' : 'Richtig sind';
 }
@@ -5627,7 +5635,7 @@ function initializePlayerFeatures(reconnectInfo) {
 
         const line = verdictLine(state, {
             found,
-            wrong: chosen.size - found,
+            chosen: chosen.size,
             rights: right.size,
             matching,
         });

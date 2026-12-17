@@ -289,9 +289,9 @@ test('multiple choice: tapping the option text toggles it exactly once', async (
     await page.click('#show-answer');
     // Outcome in words; the explanations are opt-in behind one toggle.
     await expect(page.locator('#answer-verdict')).toContainText('Teilweise richtig');
-    await expect(page.locator('#answer-verdict')).toContainText('1 von 2 gefunden');
+    await expect(page.locator('#answer-verdict')).toContainText('1 von 2 richtig ausgewählt');
     const back = page.locator('#options-container-back');
-    await expect(back.locator('.mc-missed .option-status')).toHaveText('hat gefehlt');
+    await expect(back.locator('.mc-missed .option-status')).toHaveText('auch richtig');
     const explanation = back.locator('.mc-missed .option-explanation');
     const toggle = page.locator('#mc-explanations-toggle');
     await expect(explanation).toBeHidden();
@@ -313,7 +313,37 @@ test('multiple choice: tapping the option text toggles it exactly once', async (
     await expect(open).toHaveText(['4 = 2×2']);
     await page.keyboard.press('e');
     await expect(open).toHaveCount(2);
-    await expect(back.locator('.mc-correct-selected .option-status')).toHaveText('gefunden');
+    // Facts, no grading: the words are the same for every own choice.
+    await expect(back.locator('.mc-correct-selected .option-status')).toHaveText('deine Wahl');
+});
+
+test('an extra tick shows in the count: only a perfect answer is full', async ({
+    device,
+}, testInfo) => {
+    const deck = testInfo.outputPath('gas-giants.json');
+    fs.writeFileSync(
+        deck,
+        JSON.stringify({
+            cards: [
+                {
+                    question: 'Welche Planeten sind Gasriesen?',
+                    options: ['Merkur', 'Jupiter', 'Mars', 'Saturn', 'Erde'],
+                    correct: [1, 3],
+                },
+            ],
+        })
+    );
+    const page = await device('cards', STATIC);
+    await page.goto('/cards.html');
+    await page.setInputFiles('#file-input', deck);
+    for (const planet of ['Jupiter', 'Saturn', 'Mars']) {
+        await page.locator('#options-container .option-item', { hasText: planet }).click();
+    }
+    await page.click('#show-answer');
+    await expect(page.locator('#answer-verdict')).toContainText('Teilweise richtig');
+    await expect(page.locator('.answer-verdict-detail')).toHaveText('2 von 3 richtig ausgewählt');
+    await expect(page.getByRole('img', { name: 'Nicht richtig' })).toHaveCount(1);
+    await expect(page.locator('#answer-verdict')).not.toContainText('2 von 2');
 });
 
 test('a mistake that is put right: the magnifier gets its tick, then it is a plain "Richtig"', async ({

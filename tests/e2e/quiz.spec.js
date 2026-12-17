@@ -384,9 +384,7 @@ test('a matching round: pairs on the phone, partial credit, results on both scre
     await test.step('verdicts on the phones, pair counts on the projector', async () => {
         await expect(mia.locator('#result-label')).toHaveText('Richtig!');
         await expect(ben.locator('#result-label')).toHaveText('Teilweise richtig');
-        await expect(ben.locator('#result-display')).toContainText(
-            '1 von 3 gefunden, 2 passen nicht'
-        );
+        await expect(ben.locator('#result-display')).toContainText('1 von 3 Paaren richtig');
         await expect(ben.locator('.answer-row[data-state="found"] .option-text')).toHaveText([
             'Italien → Rom',
         ]);
@@ -502,7 +500,7 @@ test('the question screen shows only what is needed to answer; the topic screen 
     await expect(send).toHaveText('Absenden');
     await send.click();
     await expect(mia.locator('#result-label')).toHaveText('Teilweise richtig');
-    await expect(mia.locator('#result-display')).toContainText('1 von 2 gefunden, 1 passt nicht');
+    await expect(mia.locator('#result-display')).toContainText('1 von 3 richtig ausgewählt');
     // Nothing to sum up after one question, least of all "0 von 1 richtig".
     await expect(mia.locator('#result-tally')).toBeHidden();
     for (const state of ['found', 'missed', 'extra']) {

@@ -75,19 +75,23 @@
     --shadow-md: 0 6px 16px var(--shadow-color);
     --shadow-lg: 0 10px 40px rgba(16, 32, 60, 0.35);
 
-    /* How well it sits. */
-    --level-0: #f0937d;
+    /* How well it sits. Level 0 is a quiet sand, not a red: "not yet" is no
+       alarm. */
+    --level-0: #b3a78f;
     --level-1: #ffcf4d;
     --level-2: #9fd8b0;
     --level-3: #247a48;
-    --level-0-tint: #fdece7;
+    --level-0-tint: #f5f2ec;
     --level-1-tint: #fff5d9;
     --level-2-tint: #eef8f1;
     --level-3-tint: #d5eddd;
     --on-level: #1f2328;
     --on-level-3: #ffffff;
+    /* Something went wrong in the app; never an answer. */
+    --problem: #f0937d;
+    --problem-tint: #fdece7;
     /* Level colours as text: ≥ 4.5:1 on the card and on their own tint. */
-    --level-0-text: #a13a20;
+    --level-0-text: #655b47;
     --level-1-text: #7a5200;
     --level-3-text: #1f6b3f;
 
@@ -168,11 +172,12 @@
 
     --level-3: #4fae76;
     --on-level-3: #10202f;
-    --level-0-tint: #4a2e28;
+    --problem-tint: #4a2e28;
+    --level-0-tint: #3d3f42;
     --level-1-tint: #453a1a;
     --level-2-tint: #26382d;
     --level-3-tint: #1d4530;
-    --level-0-text: #f7b3a2;
+    --level-0-text: #ddd3c0;
     --level-1-text: #ffd977;
     --level-3-text: #8fd9ad;
 
@@ -610,7 +615,7 @@ html.theme-transition *::after {
 }
 
 .message-popup.message-popup--error {
-    border-left: 8px solid var(--level-0);
+    border-left: 8px solid var(--problem);
 }
 
 /* ── Accessible confirm/prompt dialog (replaces native confirm/prompt) ─────── */

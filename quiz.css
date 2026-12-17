@@ -1572,7 +1572,7 @@
     text-align: left;
 }
 
-/* found: solid green; missed: dashed green; extra: coral. The word says it too. */
+/* What is right has a green frame, the own choice a word and a mark. */
 .answer-row {
     display: flex;
     align-items: center;
@@ -1584,11 +1584,6 @@
     font-weight: 700;
     line-height: 1.2;
     overflow: hidden;
-}
-
-.answer-row[data-state='missed'],
-.answer-row[data-state='plain'] {
-    border-style: dashed;
 }
 
 .answer-row[data-state='extra'] {

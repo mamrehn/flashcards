@@ -32,11 +32,14 @@ what was actually corrected, it says _derived_.
 ### 1.1 A wrong answer is an invitation to look again
 
 - **Case:** Wrong answers were red at first, "too hard a slap". They became
-  soft coral with „Noch nicht richtig“, but kept a cross. Now there is a
-  magnifier: „schau hier noch einmal hin“.
+  soft coral with „Noch nicht richtig“, then the cross became a magnifier. The
+  coral box still said "wrong" before anybody read the sign. Now „noch nicht“
+  has a quiet sand colour on every page; red tones are left for problems of the
+  app itself.
 - **Background:** the Lupen-Methode of Caroline von St. Ange. The teacher marks
-  a mistake with a magnifier instead of red ink, the child finds it, and the
-  magnifier is turned into a flower.
+  a mistake with a magnifier instead of red ink (in one teacher's account it is
+  drawn in green), the child looks again, and the magnifier is turned into a
+  sun or a flower.
 - **Learned:** colour, sign and word each carry a tone. Softening one of them
   is not enough.
 - **Ask:** would I put this mark on a student's paper while they watch?
@@ -55,6 +58,10 @@ what was actually corrected, it says _derived_.
 - **Case:** The flower suits primary school. Students in Klasse 10 to 13 need
   something from their own world, so the sign became a tick in the lens and
   the words „Fehler behoben“.
+- **Not every part fits every task:** "find the mistake yourself" works for a
+  misspelt word. In a multiple-choice question an option is either right or
+  wrong, so once it is marked there is nothing left to find. The idea was
+  dropped before it was built.
 - **Ask:** would a 17-year-old find this childish? Would somebody outside IT
   still understand it?
 
@@ -65,21 +72,43 @@ what was actually corrected, it says _derived_.
   richtig“.
 - **Ask:** does a line start with what is missing, or with what is there?
 
-### 1.5 Praise the person, compare nobody
+### 1.5 State facts about the answer, not about the student
+
+- **Case:** Next to the options stood „gefunden“, „hat gefehlt“ and „passt
+  nicht“. Each one graded what the student had entered, line by line, and could
+  be read as "exactly THIS you did not know". Now green shows what is right and
+  „deine Wahl“ shows what was chosen, with the same words either way.
+  „Überschätzt“ became „Gut, dass das jetzt auffällt“.
+- **Learned:** kind wording can still be a judgement. The student can put the
+  two facts together without help.
+- **Ask:** read every label in the voice of somebody who wants to hurt you. Does
+  it work as an insult?
+
+### 1.6 A number is only full when the result is perfect
+
+- **Case:** „Teilweise richtig, 2 von 2 gefunden“: both right options were
+  ticked, and a wrong one too. The number said perfect, the words did not. Now
+  it counts out of everything that is right or ticked: „2 von 3 richtig
+  ausgewählt“, the same as the score.
+- **Learned:** every number on the screen must tell the same story. Try the odd
+  cases: everything ticked, nothing ticked, one too many.
+- **Ask:** can this line look like full marks when it is not?
+
+### 1.7 Praise the person, compare nobody
 
 - **Case:** Arrows up and down, „24 Punkte hinter …“ and „Platz 9 von 25“ were
   removed. What stays: the class goal, the first five, the biggest leap, and
   your own place on your own phone.
 - **Ask:** how does the person in last place feel on this screen?
 
-### 1.6 Certainty is not correctness
+### 1.8 Certainty is not correctness
 
 - **Case:** „Unsicher / Mittel / Sicher“ had the colours of wrong, partly and
   right. Being unsure looked like a mistake. Now the bars grow and have no
   colour.
 - **Ask:** does the app judge something that was only meant as reflection?
 
-### 1.7 Starting to learn deserves a celebration too
+### 1.9 Starting to learn deserves a celebration too
 
 - **Case:** The confetti on „Alleine lernen“ was once removed as a "decorative
   delay". It was deliberate: it rewards the decision to start.
@@ -285,8 +314,9 @@ what was actually corrected, it says _derived_.
   pattern elsewhere before calling it fixed.
 - **Ask for the rule behind it.** "This looks like an answer" is about one
   button. "A control is not one of the things it controls" helps every app.
-- **Softening is not solving.** The wrong answer took three rounds: red, then
-  coral with a cross, then a magnifier. When the same spot comes up again, the
+- **Softening is not solving.** The wrong answer took four rounds: red, coral
+  with a cross, coral with a magnifier, and at last a neutral colour with
+  neutral words. When the same spot comes up again, the
   idea is wrong, not the shade.
 - **Earlier decisions can be overturned.** Certainty was first meant to have
   colours. Seeing it built showed why not. Replace the old rule and don't keep
@@ -316,6 +346,7 @@ style guide. If it takes a person to judge it, it belongs here.
 - [ ] I have done the main task myself, on the device people really use
 - [ ] I have got something wrong on purpose, and it felt all right
 - [ ] I have got it right afterwards, and the app noticed
+- [ ] No label grades the student, and no number looks perfect unless it is
 - [ ] The last in the ranking would like to play again
 - [ ] No task gives away its answer, in text, colour, length, position or number
 - [ ] Everything on the screen helps with what I am doing right now

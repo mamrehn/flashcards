@@ -4398,14 +4398,28 @@ function plainExplanation(text) {
 }
 
 /**
- * The options again, each with its result. With one right answer it is "deine
- * Wahl" or "richtig"; with several, each one is found, missed or too much.
+ * A mark that says for screen readers what the words beside it leave out.
+ * @param {HTMLElement} mark
+ * @param {string} name
+ * @returns {HTMLElement}
+ */
+function namedMark(mark, name) {
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', name);
+    return mark;
+}
+
+/**
+ * The options again: what is right is green, what the student chose says
+ * "deine Wahl". The words name facts and leave the judging out; a choice that
+ * is not right gets the magnifier in a quiet colour.
  * @param {object} card
  * @param {Array<{index: number, text: string}>} shown - options in the order of the front
  */
 function renderChoiceResult(card, shown) {
     const { icon, levelMark } = globalThis.symbols;
     const several = card.correct.length > 1;
+    const anyRight = card.correct.some((index) => selectedOptionIndices.includes(index));
     optionsContainerBack.replaceChildren();
 
     for (const { index, text } of shown) {
@@ -4418,15 +4432,15 @@ function renderChoiceResult(card, shown) {
         let kind = 'mc-neutral';
         if (isPicked && isRight) {
             kind = 'mc-correct-selected';
-            status = several ? 'gefunden' : 'deine Wahl';
-            mark = levelMark(3, 24, 'check');
+            status = 'deine Wahl';
+            mark = namedMark(levelMark(3, 24, 'check'), 'Richtig');
         } else if (isPicked) {
             kind = 'mc-incorrect-selected';
-            status = several ? 'passt nicht' : 'deine Wahl';
-            mark = levelMark(0, 24, 'lens');
+            status = 'deine Wahl';
+            mark = namedMark(levelMark(0, 24, 'lens'), 'Nicht richtig');
         } else if (isRight && several) {
             kind = 'mc-missed';
-            status = 'hat gefehlt';
+            status = anyRight ? 'auch richtig' : 'richtig';
             mark.className = 'missed-mark';
             mark.append(icon('check', 14, 3.6));
         } else if (isRight) {
@@ -4534,10 +4548,10 @@ function explainButton(row, option) {
 
 /**
  * The outcome in words, with its sign. Wrong is "Noch nicht richtig" with a
- * magnifier in a soft coral: look here again, the card simply comes back.
+ * magnifier in a quiet sand: look here again, the card simply comes back.
  * @param {0|1|3|null} level - null clears it
  * @param {string} [text]
- * @param {string} [detail] - e.g. "2 von 3 gefunden"
+ * @param {string} [detail] - e.g. "2 von 3 richtig ausgewählt"
  * @param {HTMLElement} [mark] - instead of the mark of the level
  */
 function setAnswerVerdict(level, text = '', detail = '', mark = null) {
@@ -4560,23 +4574,22 @@ function setAnswerVerdict(level, text = '', detail = '', mark = null) {
  * Right. If the last answer to this card was not, the magnifier comes back
  * with a tick in its lens: looked again, found it. Call it before markAnswer,
  * which adds this answer to the history.
- * @param {string} [detail]
  */
-function setRightVerdict(detail) {
+function setRightVerdict() {
     const last = spacedRepetitionData[getCardKey(cards[currentCardIndex])]?.history?.at(-1);
     if (last < SR_PASS_SCORE) {
-        setAnswerVerdict(3, 'Fehler behoben!', detail, globalThis.symbols.solvedMark());
+        setAnswerVerdict(3, 'Fehler behoben!', '', globalThis.symbols.solvedMark());
     } else {
-        setAnswerVerdict(3, 'Richtig', detail);
+        setAnswerVerdict(3, 'Richtig');
     }
 }
 
 /**
  * @param {number} score - 0–1
- * @param {string} [detail]
+ * @param {string} [detail] - only for partly right: "Richtig" says it all
  */
 function setScoreVerdict(score, detail) {
-    if (score >= 0.999) setRightVerdict(detail);
+    if (score >= 0.999) setRightVerdict();
     else if (score > 0) setAnswerVerdict(1, 'Teilweise richtig', detail);
     else setAnswerVerdict(0, 'Noch nicht richtig');
 }
@@ -4628,8 +4641,8 @@ function showAnswer() {
         evaluateIdentifyCard(card);
     } else if (isMatching) {
         // Evaluate matching pairs
-        const { found, score } = renderMatchingResult(card);
-        setScoreVerdict(score, `${found} von ${matchingRequiredCount} richtig`);
+        const { found, counted, score } = renderMatchingResult(card);
+        setScoreVerdict(score, `${found} von ${counted} Paaren richtig`);
         markAnswer(score);
         nextCardBtn.hidden = false;
     } else if (isMultipleChoice) {
@@ -4639,12 +4652,12 @@ function showAnswer() {
         });
         renderChoiceResult(card, shown);
 
+        // Out of all that is right or ticked, like the score: an extra tick
+        // shows too, so the count is only full when the answer is perfect.
         const found = card.correct.filter((index) => selectedOptionIndices.includes(index)).length;
+        const counted = new Set([...card.correct, ...selectedOptionIndices]).size;
         const score = scoreMultipleChoice(card.correct, selectedOptionIndices);
-        setScoreVerdict(
-            score,
-            card.correct.length > 1 ? `${found} von ${card.correct.length} gefunden` : ''
-        );
+        setScoreVerdict(score, `${found} von ${counted} richtig ausgewählt`);
         markAnswer(score);
         nextCardBtn.hidden = false;
     } else {
@@ -4711,10 +4724,11 @@ function showAnswer() {
 
 /**
  * Every term with its right partner, on the same columns as the tiles before.
- * Green: found. Coral: another partner was chosen, named below. Dashed green:
- * this pair was missing.
+ * Filled green: the student's own pair. Sand with a magnifier: another partner
+ * was chosen, named below. Green frame: one more right pair.
  * @param {object} card
- * @returns {{found: number, score: number}} right pairs and the share (0–1)
+ * @returns {{found: number, counted: number, score: number}} right pairs, out of
+ *   how many (extra pairs count too), and the share (0–1)
  */
 function renderMatchingResult(card) {
     matchingResultContainer.replaceChildren();
@@ -4743,21 +4757,20 @@ function renderMatchingResult(card) {
                     'incorrect',
                     left,
                     right,
-                    instead.length <= 24 ? `nicht ${instead}` : 'anders zugeordnet'
+                    instead.length <= 24 ? `deine Wahl: ${instead}` : 'deine Wahl war anders'
                 );
             } else {
-                addMatchingResult('missed', left, right, 'hat gefehlt');
+                addMatchingResult('missed', left, right, 'auch richtig');
             }
         }
-        for (const right of wrong) addMatchingResult('incorrect', left, right, 'passt nicht');
+        for (const right of wrong)
+            addMatchingResult('incorrect', left, right, 'deine Wahl, kein Paar');
     }
 
     matchingResultContainer.classList.remove('hidden');
-    const score =
-        matchingRequiredCount > 0
-            ? found / Math.max(matchingRequiredCount, matchingPairs.length)
-            : 0;
-    return { found, score };
+    const counted = Math.max(matchingRequiredCount, matchingPairs.length);
+    const score = matchingRequiredCount > 0 ? found / counted : 0;
+    return { found, counted, score };
 }
 
 /**
@@ -4783,7 +4796,11 @@ function addMatchingResult(kind, left, right, note = '') {
         mark.append(icon('check', 14, 3.6));
         joint.append(mark);
     } else {
-        joint.append(kind === 'correct' ? levelMark(3, 28, 'check') : levelMark(0, 28, 'lens'));
+        joint.append(
+            kind === 'correct'
+                ? namedMark(levelMark(3, 28, 'check'), 'Richtig')
+                : namedMark(levelMark(0, 28, 'lens'), 'Nicht richtig')
+        );
     }
 
     const rightTile = document.createElement('div');
@@ -5087,7 +5104,8 @@ function markAnswer(scoreOrBool, { fromRating = false } = {}) {
 function showCalibrationCue(confidence, score) {
     const correct = score >= SR_PASS_SCORE;
     let text = '';
-    if (confidence === 3 && !correct) text = 'Überschätzt: Diese Karte kommt früher wieder.';
+    if (confidence === 3 && !correct)
+        text = 'Gut, dass das jetzt auffällt. Die Karte kommt früher wieder.';
     else if (confidence === 1 && correct) text = 'Besser als gedacht!';
     calibrationCueEl.textContent = text;
     calibrationCueEl.hidden = !text;
@@ -5455,7 +5473,8 @@ function describeCalibration() {
         average(sessionCalibration.map((e) => (e.confidence - 1) / 2)) -
         average(sessionCalibration.map((e) => e.score));
     let judgement = 'Deine Einschätzung passt gut.';
-    if (gap > 0.15) judgement = 'Du neigst dazu, dich zu überschätzen.';
+    if (gap > 0.15)
+        judgement = '„Sicher“ war öfter eine Überraschung: Schau dir diese Karten noch einmal an.';
     else if (gap < -0.15) judgement = 'Du bist strenger zu dir als nötig.';
 
     const sure = sessionCalibration.filter((e) => e.confidence === 3);

@@ -1078,7 +1078,7 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     background: var(--level-0-tint);
 }
 #options-container-back .option-item.mc-missed {
-    border: 2px dashed var(--level-3);
+    border: 2px solid var(--level-3);
     padding: 7px 11px;
 }
 #options-container-back .option-item.mc-neutral {
@@ -1092,7 +1092,7 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     width: 24px;
     height: 24px;
     box-sizing: border-box;
-    border: 2px dashed var(--level-3);
+    border: 2px solid var(--level-3);
     border-radius: 50%;
     color: var(--level-3-text);
 }
@@ -1242,6 +1242,21 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
 
 .answer-verdict-detail {
     margin-left: auto;
+}
+
+/* No room beside the verdict on a phone: below it. */
+@media (max-width: 480px) {
+    .answer-verdict:has(.answer-verdict-detail) {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 0 10px;
+    }
+    .answer-verdict:has(.answer-verdict-detail) .level-mark {
+        grid-row: span 2;
+    }
+    .answer-verdict-detail {
+        margin-left: 0;
+    }
 }
 
 /* Solved after a mistake: the card turns with the magnifier, then the tick
@@ -1549,13 +1564,6 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
 .matching-result-pair.missed {
     --joint: var(--level-3);
     --joint-tint: var(--surface-color);
-}
-.matching-result-pair.missed .match-tile {
-    border-style: dashed;
-}
-.matching-result-pair.missed .match-joint {
-    background: repeating-linear-gradient(90deg, var(--level-3) 0 4px, var(--surface-color) 4px 7px)
-        center / 100% 3px no-repeat;
 }
 .match-joint .missed-mark {
     background: var(--surface-color);
@@ -2119,9 +2127,9 @@ body:has(#feedback:not(.hidden)) .container {
 
 .error-message {
     padding: 12px 14px;
-    border: 1px solid var(--level-0);
+    border: 1px solid var(--problem);
     border-radius: var(--radius-md);
-    background: var(--level-0-tint);
+    background: var(--problem-tint);
 }
 
 /* ── Progress ───────────────────────────────────────────────────────────── */
