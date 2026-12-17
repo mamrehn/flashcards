@@ -1,0 +1,838 @@
+/* Live with the class: what the quiz and the poll share. Colours, fonts,
+   buttons, focus rings and dialogs come from theme.css. Three kinds of screens:
+     .setup, .join   ordinary pages for the teacher and for joining
+     .stage          the board: one full screen, measured in --u, one unit of a
+                     1920 × 1080 screen, so it looks the same on every projector
+     .phone          the students' side
+   quiz.css and poll.css add what only they need. */
+
+body {
+    margin: 0;
+    background: var(--mode-page);
+    font-size: 1rem;
+    line-height: 1.4;
+    overflow-x: clip;
+}
+
+.hidden,
+[hidden] {
+    display: none !important;
+}
+
+:is(h1, h2, h3, p, ul, ol) {
+    margin: 0;
+}
+
+:is(.page, .stage) :is(ul, ol) {
+    padding: 0;
+    list-style: none;
+}
+
+/* Breaks long words only, never "ei-gene". */
+:is(h1, .option-text, .host-match-item, .match-item, .match-tile, .poll-option, .choice) {
+    hyphenate-limit-chars: 12 5 5;
+}
+
+/* ── Header, first screen, joining ──────────────────────────────────────── */
+
+.header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 54px;
+    padding: env(safe-area-inset-top) 8px 0;
+    border-bottom: 1px solid var(--mode-line);
+    background: var(--surface-color);
+}
+
+.back-link {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 44px;
+    color: var(--ink);
+}
+
+/* Below the board (theme.css floats the switch above everything). */
+.header .theme-toggle {
+    z-index: auto;
+}
+
+.header-title {
+    flex: 1;
+    font-size: 1.1875rem;
+    font-weight: 700;
+}
+
+.view {
+    display: none;
+}
+
+.view.active {
+    display: block;
+}
+
+#role-selection,
+.join {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-sizing: border-box;
+    max-width: 560px;
+    margin: 0 auto;
+    padding: 28px 16px;
+}
+
+#role-selection:not(.active) {
+    display: none;
+}
+
+:is(#role-selection, .join) h1 {
+    margin-bottom: 8px;
+    font-size: 1.75rem;
+    line-height: 1.2;
+    text-wrap: balance;
+}
+
+.role-choices {
+    display: grid;
+    gap: 14px;
+}
+
+.role-btn {
+    justify-content: flex-start;
+    gap: 1rem;
+    min-height: 84px;
+    padding: 12px 20px;
+    text-align: left;
+}
+
+.role-btn strong {
+    display: block;
+    font-size: 1.3125rem;
+}
+
+.role-btn small {
+    font-size: 1rem;
+    font-weight: 400;
+}
+
+.role-btn.push-quiet svg {
+    color: var(--mode-text);
+}
+
+.field-label {
+    display: block;
+    font-weight: 600;
+}
+
+.join .field-label {
+    margin-bottom: -10px;
+}
+
+.join input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 56px;
+    padding: 8px 14px;
+    border: 2px solid var(--input-border);
+    border-radius: var(--radius-md);
+    background: var(--input-bg);
+    color: var(--ink);
+    font-size: 1.375rem;
+}
+
+#room-code-input {
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+#room-code-input::placeholder {
+    color: var(--text-muted);
+    font-weight: 400;
+    opacity: 1;
+}
+
+.join .push {
+    min-height: 58px;
+    margin-top: 8px;
+}
+
+/* A pause in someone's game: the way back into it nods gently. */
+.push.pulse-cta {
+    animation: pulse-cta 1.1s ease-in-out infinite;
+}
+
+@keyframes pulse-cta {
+    50% {
+        transform: translateY(2px);
+        box-shadow: 0 1px 0 var(--mode-edge);
+        filter: brightness(1.15);
+    }
+}
+
+#privacy-footer {
+    padding: 8px 16px 24px;
+    text-align: center;
+}
+
+.footer-link {
+    display: inline-block;
+    padding: 10px;
+    color: var(--text-muted);
+}
+
+/* ── Preparing on the laptop ──────────────────────────────────────────── */
+
+.setup {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    box-sizing: border-box;
+    max-width: 1000px;
+    min-height: calc(100vh - 55px);
+    margin: 0 auto;
+    padding: 24px clamp(16px, 4vw, 40px) 40px;
+    background: var(--surface-color);
+}
+
+.setup h1 {
+    color: var(--mode-text);
+    font-size: 2.125rem;
+    line-height: 1.15;
+}
+
+.setup h2 {
+    font-size: 1.25rem;
+}
+
+.setup-step {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 12px;
+    border-top: 2px solid var(--ink);
+}
+
+.setup-step-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.link-btn {
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--mode-text);
+    font-size: 1rem;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.setup-step-head .link-btn {
+    margin: -12px 0;
+}
+
+.setup :is(select, input[type='text'], input[type='number']) {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 48px;
+    padding: 0 12px;
+    border: 1px solid var(--input-border);
+    border-radius: var(--radius-sm);
+    background: var(--input-bg);
+    color: var(--ink);
+    font-size: 1rem;
+}
+
+.setup input[type='number'] {
+    width: 76px;
+}
+
+.setup input[type='checkbox'] {
+    width: 20px;
+    height: 20px;
+    accent-color: var(--mode);
+}
+
+.rules {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 16px 32px;
+}
+
+.rule-inputs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.rule-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    cursor: pointer;
+}
+
+.setup-start {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+}
+
+.setup-details {
+    border-top: 1px solid var(--border-color);
+}
+
+.setup-details + .setup-details {
+    margin-top: -22px;
+}
+
+.setup-details > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 52px;
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+}
+
+.setup-details > summary::-webkit-details-marker {
+    display: none;
+}
+
+.setup-details[open] > summary svg {
+    transform: rotate(180deg);
+}
+
+.setup-details[open] {
+    padding-bottom: 20px;
+}
+
+/* ── The board ──────────────────────────────────────────────────────────── */
+
+:root {
+    --u: min(100vw / 1920, 100vh / 1080);
+}
+
+@supports (height: 100dvh) {
+    :root {
+        --u: min(100vw / 1920, 100dvh / 1080);
+    }
+}
+
+.stage {
+    /* Shrinks in steps until long questions fit (quiz.js: fitStage). */
+    --k: 1;
+
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: calc(26 * var(--u));
+    box-sizing: border-box;
+    padding: calc(34 * var(--u)) calc(48 * var(--u)) calc(40 * var(--u));
+    background: var(--mode-page);
+    color: var(--ink);
+    font-size: calc(50 * var(--u));
+    line-height: 1.2;
+    overflow: hidden;
+}
+
+.stage .push,
+.stage .push-quiet {
+    min-height: calc(100 * var(--u));
+    padding: 0 calc(44 * var(--u));
+    border-radius: calc(8 * var(--u));
+    font-size: calc(50 * var(--u));
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.stage .push {
+    box-shadow: 0 calc(6 * var(--u)) 0 var(--mode-edge);
+}
+
+.stage .push:active:not(:disabled) {
+    transform: translateY(calc(6 * var(--u)));
+    box-shadow: none;
+}
+
+.stage .push-quiet {
+    border: calc(3 * var(--u)) solid var(--mode);
+    color: var(--mode-text);
+}
+
+.stage :focus-visible {
+    outline-width: max(3px, calc(6 * var(--u)));
+    outline-offset: max(2px, calc(5 * var(--u)));
+}
+
+.strip {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(40 * var(--u));
+    color: var(--mode-text);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.strip h1 {
+    font-size: inherit;
+    font-weight: inherit;
+}
+
+.stage-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: calc(24 * var(--u));
+    min-height: calc(106 * var(--u));
+}
+
+.stage-actions p {
+    margin-right: auto;
+}
+
+/* Waiting room */
+
+.lobby {
+    display: grid;
+    flex: 1;
+    grid-template-columns: calc(600 * var(--u)) minmax(0, 1fr);
+    gap: calc(48 * var(--u));
+    min-height: 0;
+}
+
+.lobby-join {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    box-sizing: border-box;
+    padding: calc(34 * var(--u));
+    border: calc(3 * var(--u)) solid var(--mode-line);
+    border-radius: calc(10 * var(--u));
+    background: var(--surface-color);
+    text-align: center;
+}
+
+#qrcode,
+#large-qrcode {
+    border-radius: calc(6 * var(--u));
+    background: #fff;
+    cursor: zoom-in;
+}
+
+/* White edge around the code, also on a dark card: scanners need it. */
+[data-theme='dark'] :is(#qrcode, #large-qrcode) {
+    padding: calc(18 * var(--u));
+}
+
+#qrcode :is(img, canvas) {
+    width: calc(470 * var(--u));
+    height: calc(470 * var(--u));
+}
+
+:is(#qrcode, #large-qrcode) :is(img, canvas) {
+    display: block;
+}
+
+/* qrcode.js leaves canvas and img: the library hides one by inline style. */
+:is(#qrcode, #large-qrcode) canvas[style*='none'] {
+    display: none;
+}
+
+.join-link {
+    color: inherit;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.room-code {
+    color: var(--mode-text);
+    font-size: calc(130 * var(--u));
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1;
+}
+
+.lobby-side {
+    display: flex;
+    flex-direction: column;
+    gap: calc(28 * var(--u));
+    min-width: 0;
+    min-height: 0;
+}
+
+/* Sizes for 25, 35 and more names (data-crowd is set with them). */
+.players-list {
+    --chip: 78;
+
+    display: grid;
+    flex: 1 1 0;
+    align-content: start;
+    grid-auto-rows: calc(var(--chip) * var(--u));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: calc(13 * var(--u)) calc(14 * var(--u));
+    min-height: 0;
+    font-size: calc(40 * var(--u));
+    overflow: hidden;
+}
+
+.players-list[data-crowd='many'] {
+    --chip: 62;
+
+    gap: calc(10 * var(--u)) calc(12 * var(--u));
+    font-size: calc(34 * var(--u));
+}
+
+.players-list[data-crowd='crowd'] {
+    --chip: 52;
+
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: calc(9 * var(--u)) calc(10 * var(--u));
+    font-size: calc(28 * var(--u));
+    overflow-y: auto;
+}
+
+.player-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.2em;
+    padding: 0 0.25em;
+    border: calc(2 * var(--u)) solid var(--mode-line);
+    border-radius: calc(8 * var(--u));
+    background: var(--surface-color);
+    font-weight: 600;
+    animation: step-in 0.3s ease-out;
+}
+
+.player-item .player-avatar {
+    font-size: 1.25em;
+}
+
+.player-item .player-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.player-item.long-name .player-name {
+    font-size: 0.72em;
+}
+
+.players-list:empty::after {
+    content: 'Hier erscheinen gleich eure Namen.';
+    grid-column: 1 / -1;
+    color: var(--text-muted);
+}
+
+.player-item.disconnected {
+    border-style: dashed;
+    border-color: var(--input-border);
+    background: transparent;
+    color: var(--text-muted);
+    font-weight: 400;
+}
+
+.player-item.disconnected .player-avatar {
+    opacity: 0.5;
+}
+
+/* Tapping a name replaces it: no dice on every chip for the class to see. */
+.player-rename-btn {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    cursor: pointer;
+}
+
+.player-item:has(.player-rename-btn:hover) {
+    border-color: var(--ink);
+}
+
+.stage-timer {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: calc(38 * var(--u));
+}
+
+.answered {
+    display: flex;
+    align-items: center;
+    color: var(--mode-text);
+    font-size: calc(52 * var(--u));
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.answered svg {
+    width: calc(52 * var(--u));
+    height: calc(52 * var(--u));
+    margin-right: calc(6 * var(--u));
+}
+
+.timer-track {
+    flex: 1;
+    height: calc(36 * var(--u));
+    border-radius: calc(6 * var(--u));
+    background: var(--mode-track);
+    overflow: hidden;
+}
+
+.timer-track > div {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--mode);
+}
+
+.timer-seconds {
+    font-size: calc(76 * var(--u));
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.stage .timer-seconds {
+    min-width: 2ch;
+}
+
+/* The code, filling the screen */
+
+.qr-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    background: rgba(16, 8, 32, 0.6);
+}
+
+.qr-modal-content {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: calc(24 * var(--u));
+    padding: calc(48 * var(--u)) calc(90 * var(--u));
+    border-radius: calc(10 * var(--u));
+    background: var(--surface-color);
+    font-size: calc(50 * var(--u));
+}
+
+#large-qrcode {
+    cursor: default;
+}
+
+#large-qrcode :is(img, canvas) {
+    width: calc(780 * var(--u));
+    height: calc(780 * var(--u));
+}
+
+.qr-modal-content .room-code {
+    font-size: 1.5em;
+}
+
+.qr-modal-close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+/* A teacher without a board, on a phone or an upright tablet: one column that
+   scrolls, readable at arm's length. */
+@media (max-aspect-ratio: 1/1) {
+    :root {
+        --u: calc(100vw / 900);
+    }
+    .stage {
+        overflow-y: auto;
+    }
+    .strip {
+        flex-wrap: wrap;
+        gap: 0 calc(40 * var(--u));
+    }
+    .lobby {
+        flex: none;
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .lobby-join {
+        gap: calc(24 * var(--u));
+    }
+    .players-list {
+        flex: none;
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+    .stage-actions {
+        flex-wrap: wrap;
+    }
+}
+
+/* ── The students' phones ───────────────────────────────────────────────── */
+
+.phone {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-sizing: border-box;
+    max-width: 640px;
+    min-height: 100vh;
+    min-height: 100dvh;
+    margin: 0 auto;
+    padding: calc(10px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+    font-size: 1.0625rem;
+    line-height: 1.35;
+}
+
+/* No way out by accident while playing; the waiting room keeps the switch
+   between light and dark. */
+body.player-in-game :is(.header, #privacy-footer) {
+    display: none;
+}
+
+body.player-in-game:has(:is(#waiting-room, #player-waiting):not(.hidden)) .header {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    z-index: 2;
+    display: block;
+    min-height: 0;
+    border: 0;
+    background: none;
+}
+
+body.player-in-game .header :is(.back-link, .header-title) {
+    display: none;
+}
+
+.phone-timer {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 14px;
+    min-height: 34px;
+}
+
+.phone-timer .timer-track {
+    height: 12px;
+    border-radius: 3px;
+}
+
+.phone .timer-seconds {
+    min-width: 1.3em;
+    font-size: 1.625rem;
+}
+
+.submit-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin: auto -16px 0;
+    padding: 10px 16px calc(16px + env(safe-area-inset-bottom));
+    background: var(--mode-page);
+}
+
+.submit-bar .push {
+    width: 100%;
+    min-height: 58px;
+    font-size: 1.1875rem;
+}
+
+.submit-bar .push:disabled {
+    font-weight: 600;
+}
+
+.result-position {
+    display: flex;
+    align-items: center;
+    min-height: 34px;
+    font-weight: 600;
+}
+
+.result-waiting {
+    margin: auto 0 0;
+    padding: 12px 0;
+    font-size: 1.125rem;
+    text-align: center;
+}
+
+/* ── Messages ───────────────────────────────────────────────────────────── */
+
+.toast-notification {
+    position: fixed;
+    top: calc(12px + env(safe-area-inset-top));
+    left: 50%;
+    z-index: 10001;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100vw - 2rem);
+    padding: 0.7rem 1.1rem;
+    border-radius: var(--radius-md);
+    background: var(--ink);
+    color: var(--on-ink);
+    line-height: 1.4;
+    text-align: center;
+    opacity: 0;
+    transform: translate(-50%, -12px);
+    transition:
+        opacity 0.25s ease,
+        transform 0.25s ease;
+    pointer-events: none;
+}
+
+.toast-notification.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+.toast-notification.toast-error {
+    border-left: 8px solid var(--level-0);
+}
+
+/* ── Motion ─────────────────────────────────────────────────────────────── */
+
+@keyframes step-in {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+}
+
+/* A screen that just took over (quiz.js: flyInElement, poll.js: showStep). */
+.phase-fly-up {
+    animation: step-in 0.32s ease-out;
+}

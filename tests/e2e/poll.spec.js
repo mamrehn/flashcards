@@ -37,7 +37,7 @@ async function joinPoll(device, code, name, label = name) {
 
 const chips = (host) => host.locator('#players-list .player-chip');
 const loggedInAs = (page, name) =>
-    expect(page.locator('#player-name-display')).toHaveText(`Eingeloggt als ${name}`);
+    expect(page.locator('#player-name-display')).toHaveText(`Du bist drin, ${name}!`);
 
 test('names: emoji-only is refused, emoji are stripped, a double tap joins once', async ({
     device,
@@ -78,7 +78,7 @@ test('locked room: newcomers knock, known sessions rejoin, a lost session gets i
 
     await test.step('a newcomer knocks and is admitted', async () => {
         const cara = await joinPoll(device, code, 'Cara');
-        await expect(cara.locator('#player-waiting-status')).toContainText('angeklopft');
+        await expect(cara.locator('#player-name-display')).toContainText('angeklopft');
         await expect(host.locator('#knock-list')).toContainText('Cara');
         await host.click('#knock-list .knock-admit');
         await loggedInAs(cara, 'Cara');
@@ -87,7 +87,7 @@ test('locked room: newcomers knock, known sessions rejoin, a lost session gets i
 
     await test.step('a reload rejoins without knocking', async () => {
         await anna.reload();
-        await expect(anna.locator('#player-waiting-status')).toContainText('Wiederverbunden');
+        await expect(anna.locator('#player-waiting-status')).toContainText('Wieder verbunden');
         await expect(host.locator('#knock-list .knock-item')).toHaveCount(0);
     });
 
@@ -99,7 +99,7 @@ test('locked room: newcomers knock, known sessions rejoin, a lost session gets i
         // The dropped-out seat with the same name is offered first.
         await expect(seat.locator('option').nth(1)).toHaveText('Anna');
         await seat.selectOption({ index: 1 });
-        await expect(annaAgain.locator('#player-waiting-status')).toContainText('Wiederverbunden');
+        await expect(annaAgain.locator('#player-waiting-status')).toContainText('Wieder verbunden');
         await expect(chips(host)).toHaveText(['Anna', 'Cara']);
     });
 });
@@ -139,7 +139,7 @@ test('untimed secret vote: no timer, no auto-submit, ballots counted on reveal',
 
     for (const page of voters) await expect(page.locator('#player-vote')).toBeVisible();
     await expect(voters[2].locator('#player-timer-container')).toBeHidden();
-    await expect(voters[2].locator('#player-vote-hint')).toContainText('Geheime Abstimmung');
+    await expect(voters[2].locator('#player-vote-hint')).toContainText('Geheim');
     // An untimed vote must not close or auto-submit on its own.
     await host.waitForTimeout(2500);
     await expect(voters[2].locator('#player-vote')).toBeVisible();
@@ -152,9 +152,9 @@ test('untimed secret vote: no timer, no auto-submit, ballots counted on reveal',
     // Everyone connected voted → the vote ends, ballots are collected.
     await expect(host.locator('#host-reveal')).toBeVisible();
     await expect(host.locator('#host-podium-list li').first()).toContainText('Cara');
-    await expect(host.locator('#host-podium-list li').first()).toContainText('3 Pkt');
-    await expect(host.locator('#host-reveal-meta')).toContainText('3 von 3 Stimmen');
-    await expect(host.locator('#host-reveal-meta')).toContainText('geheime Abstimmung');
+    await expect(host.locator('#host-podium-list li').first()).toContainText('3 Stimmen');
+    await expect(host.locator('#host-reveal-turnout')).toHaveText('3 von 3 haben abgestimmt');
+    await expect(host.locator('#host-reveal-meta')).toContainText('Geheim abgestimmt');
     await expect(voters[0].locator('#player-podium-list')).toContainText('Cara');
 });
 
@@ -193,4 +193,48 @@ test('a timed vote that ended early cannot close the next vote', async ({ device
     await host.waitForTimeout(5500);
     await expect(host.locator('#host-voting')).toBeVisible();
     await expect(voters[0].locator('#player-vote')).toBeVisible();
+});
+
+test('two favourites: the order counts, a tap takes a place back, the own vote stays folded', async ({
+    device,
+}) => {
+    const { host, code } = await hostPoll(device);
+    const anna = await joinPoll(device, code, 'Anna');
+    await loggedInAs(anna, 'Anna');
+
+    await host.click('#show-composer-btn');
+    await host.fill('#composer-question', 'Wohin geht der Wandertag?');
+    await host.getByText('Eigene Antworten').click();
+    await host.click('#add-option-btn');
+    for (const [i, place] of ['Tiergarten', 'Kletterhalle', 'Altstadt'].entries()) {
+        await host.locator('#composer-options input').nth(i).fill(place);
+    }
+    await host.fill('#composer-picks', '2');
+    await host.check('#composer-untimed');
+    await host.click('#start-vote-btn');
+
+    const choice = (name) => anna.locator('#rank-options button', { hasText: name });
+    const send = anna.locator('#submit-vote-btn');
+    await expect(send).toHaveText('Tippe bis zu zwei Favoriten an');
+    await expect(send).toBeDisabled();
+    await choice('Altstadt').click();
+    await choice('Kletterhalle').click();
+    await expect(choice('Kletterhalle').locator('.choice-rank')).toHaveText('2');
+    await expect(choice('Tiergarten')).toBeDisabled();
+    // Taken back: the second one moves up.
+    await choice('Altstadt').click();
+    await expect(choice('Kletterhalle').locator('.choice-rank')).toHaveText('1');
+    await choice('Tiergarten').click();
+    await send.click();
+
+    await expect(host.locator('#host-podium-list .podium-name')).toHaveText([
+        'Kletterhalle',
+        'Tiergarten',
+        'Altstadt',
+    ]);
+    await expect(host.locator('#host-reveal-meta')).toContainText('Platz 1 zählt zwei Punkte');
+    const own = anna.locator('#player-picks-echo');
+    await expect(own.locator('ol')).toBeHidden();
+    await own.locator('summary').click();
+    await expect(own.locator('li')).toHaveText(['Kletterhalle', 'Tiergarten']);
 });

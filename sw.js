@@ -23,6 +23,7 @@ const ASSETS_TO_CACHE = [
     './library.html',
     './datenschutz.html',
     './cards.css',
+    './live.css',
     './quiz.css',
     './poll.css',
     './library.css',

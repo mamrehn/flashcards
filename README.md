@@ -111,20 +111,23 @@ Live rounds play the multiple-choice and matching cards of a deck (free-text car
 
 ## Repository Layout
 
-| Path                                                                                 | Purpose                                            |
-| ------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| [index.html](index.html) / [index.js](index.js)                                      | Landing page — mode chooser                        |
-| [cards.html](cards.html) / [cards.js](cards.js) / [cards.css](cards.css)             | Solo study mode                                    |
-| [quiz.html](quiz.html) / [quiz.js](quiz.js) / [quiz.css](quiz.css)                   | Multiplayer quiz (host + player)                   |
-| [library.html](library.html) / [library.js](library.js) / [library.css](library.css) | Pre-made deck library                              |
-| [sanitize.js](sanitize.js)                                                           | Shared XSS-safe HTML rendering                     |
-| [theme.js](theme.js) / [theme.css](theme.css)                                        | Light/dark theme handling                          |
-| [sw.js](sw.js)                                                                       | Service worker (stale-while-revalidate)            |
-| [manifest.json](manifest.json)                                                       | PWA manifest                                       |
-| [decks/](decks/)                                                                     | Sample decks and generated `library.json` manifest |
-| [server/](server/)                                                                   | WebSocket relay (Node.js, deployed to Fly.io)      |
-| [scripts/](scripts/)                                                                 | Build-time helpers (library manifest generator)    |
-| [.github/workflows/](.github/workflows/)                                             | CI: minify + inline + deploy, server deploy        |
+| Path                                                                                 | Purpose                                                |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| [index.html](index.html) / [index.js](index.js)                                      | Landing page — mode chooser                            |
+| [cards.html](cards.html) / [cards.js](cards.js) / [cards.css](cards.css)             | Solo study mode                                        |
+| [quiz.html](quiz.html) / [quiz.js](quiz.js) / [quiz.css](quiz.css)                   | Multiplayer quiz (host + player)                       |
+| [poll.html](poll.html) / [poll.js](poll.js) / [poll.css](poll.css)                   | Live poll (host + voters)                              |
+| [live.css](live.css)                                                                 | Board, waiting room and phone screens of quiz and poll |
+| [library.html](library.html) / [library.js](library.js) / [library.css](library.css) | Pre-made deck library                                  |
+| [sanitize.js](sanitize.js)                                                           | Shared XSS-safe HTML rendering                         |
+| [theme.js](theme.js) / [theme.css](theme.css)                                        | Light/dark theme handling                              |
+| [icons.js](icons.js)                                                                 | Own icons: lines, deck signs, level marks              |
+| [sw.js](sw.js)                                                                       | Service worker (stale-while-revalidate)                |
+| [manifest.json](manifest.json)                                                       | PWA manifest                                           |
+| [decks/](decks/)                                                                     | Sample decks and generated `library.json` manifest     |
+| [server/](server/)                                                                   | WebSocket relay (Node.js, deployed to Fly.io)          |
+| [scripts/](scripts/)                                                                 | Build-time helpers (library manifest generator)        |
+| [.github/workflows/](.github/workflows/)                                             | CI: minify + inline + deploy, server deploy            |
 
 ## Development
 

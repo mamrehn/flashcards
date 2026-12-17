@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="de" class="mode-live">
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -12,12 +12,11 @@
             name="description"
             content="Live-Abstimmungen für Gruppen: Klassensprecherwahl, Wandertagsziel oder spontane Stimmungsumfragen."
         />
-        <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-        <meta name="theme-color" content="#323232" media="(prefers-color-scheme: dark)" />
+        <meta name="theme-color" content="#efe8fb" />
         <link
             rel="icon"
             type="image/svg+xml"
-            href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f9a9a'/><rect x='6.8' y='17' width='4.6' height='8' rx='1.2' fill='%23fff' opacity='.72'/><rect x='13.7' y='12' width='4.6' height='13' rx='1.2' fill='%23fff'/><rect x='20.6' y='8' width='4.6' height='17' rx='1.2' fill='%23fff' opacity='.86'/><rect x='6' y='25.2' width='20' height='1.9' rx='.95' fill='%23fff'/></svg>"
+            href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2346178f'/><rect x='6.8' y='17' width='4.6' height='8' rx='1.2' fill='%23fff' opacity='.72'/><rect x='13.7' y='12' width='4.6' height='13' rx='1.2' fill='%23fff'/><rect x='20.6' y='8' width='4.6' height='17' rx='1.2' fill='%23fff' opacity='.86'/><rect x='6' y='25.2' width='20' height='1.9' rx='.95' fill='%23fff'/></svg>"
         />
         <title>Umfrage</title>
         <script src="vendor/qrcode-1.0.0.min.js"></script>
@@ -25,60 +24,63 @@
         <script src="theme.js"></script>
         <script src="logger.js"></script>
         <script src="sanitize.js"></script>
+        <script src="icons.js"></script>
         <script src="ui-dialog.js"></script>
         <script src="ws-client.js"></script>
+        <link rel="stylesheet" href="live.css" />
         <link rel="stylesheet" href="poll.css" />
     </head>
 
     <body>
         <noscript>
-            <div
-                style="
-                    max-width: 36rem;
-                    margin: 2rem auto;
-                    padding: 1rem 1.25rem;
-                    border: 1px solid #c33;
-                    border-radius: 8px;
-                    background: #fff5f5;
-                    color: #722;
-                    font-family: system-ui, sans-serif;
-                "
-            >
+            <p style="max-width: 36rem; margin: 2rem auto; padding: 0 1rem">
                 <strong>JavaScript benötigt.</strong>
                 Diese Umfrage funktioniert nur mit aktiviertem JavaScript. Bitte aktiviere
                 JavaScript im Browser und lade die Seite neu.
-            </div>
+            </p>
         </noscript>
-        <div class="container">
-            <header>
-                <a
-                    href="index.html"
-                    class="back-link"
-                    aria-label="Zur Startseite"
-                    title="Zur Startseite"
-                    >←</a
-                >
-                <h1>Umfrage</h1>
-                <div data-theme-toggle-slot></div>
-            </header>
 
-            <div id="role-selection" class="view active card">
-                <h2>Wähle deine Rolle</h2>
-                <button id="host-btn" class="btn">Umfrage hosten</button>
-                <button id="player-btn" class="btn">Umfrage beitreten</button>
-                <button id="reconnect-host-btn" class="btn btn-reconnect hidden">
-                    Erneut als Host verbinden
-                </button>
-                <button id="reconnect-player-btn" class="btn btn-reconnect hidden">
-                    Erneut zur Umfrage verbinden
-                </button>
-                <p class="role-hint">
-                    Live-Abstimmungen für die Gruppe: Klassensprecherwahl, Wandertagsziel, oder eine
-                    spontane Stimmungsumfrage. Keine Punkte, kein Richtig/Falsch — nur Ergebnisse.
+        <header class="header">
+            <a
+                href="index.html"
+                class="back-link"
+                title="Zur Startseite"
+                aria-label="Zur Startseite"
+                ><i data-icon="back" data-size="22"></i
+            ></a>
+            <p class="header-title">Umfrage</p>
+            <div data-theme-toggle-slot></div>
+        </header>
+
+        <main class="page">
+            <div id="role-selection" class="view active">
+                <h1>Wie möchtest du mitmachen?</h1>
+                <div class="role-choices">
+                    <button id="player-btn" class="push role-btn">
+                        <i data-icon="check" data-size="30"></i>
+                        <span>
+                            <strong>Abstimmen</strong>
+                            <small>Mit dem Code von der Tafel</small>
+                        </span>
+                    </button>
+                    <button id="host-btn" class="push-quiet role-btn">
+                        <i data-icon="people" data-size="30"></i>
+                        <span>
+                            <strong>Umfrage leiten</strong>
+                            <small>Fragen stellen und an der Tafel zeigen</small>
+                        </span>
+                    </button>
+                </div>
+                <button id="reconnect-host-btn" class="push hidden">Umfrage weiter leiten</button>
+                <button id="reconnect-player-btn" class="push hidden">Zurück zur Umfrage</button>
+                <p class="poll-intro">
+                    Klassensprecherwahl, Ziel für den Wandertag oder eine schnelle Runde
+                    „Wer&nbsp;…?“: ohne Punkte und immer geheim.
                 </p>
             </div>
 
-            <div id="host-view" class="view card">
+            <!-- ── The teacher's side ─────────────────────────────────── -->
+            <div id="host-view" class="view" data-step="host-lobby">
                 <!-- Door: visible in every host step, so a student who drops out
                      mid-vote (e.g. laptop restart without saved session) can be
                      let back in without leaving the voting screen. -->
@@ -88,222 +90,225 @@
                         type="button"
                         class="room-lock-btn"
                         aria-pressed="false"
-                    >
-                        🔓 Raum offen
-                    </button>
+                    ></button>
                     <div id="knock-panel" class="knock-panel hidden" aria-live="polite">
-                        <h3>Klopft an</h3>
+                        <h2>Da klopft jemand an</h2>
                         <p class="knock-help">
-                            Geräte ohne gespeicherte Sitzung. Wer vorher schon drin war, bekommt
-                            seinen alten Platz zurück (Name und Stimme bleiben erhalten).
+                            Wer vorher schon dabei war, bekommt den alten Platz zurück. Name und
+                            Stimme bleiben erhalten.
                         </p>
                         <ul id="knock-list" class="knock-list"></ul>
                     </div>
                 </div>
 
-                <section id="host-lobby">
-                    <h2>Lobby</h2>
-                    <!-- Same join block as the quiz lobby: read from the back of the
-                         room on a projector, so QR and code are large. -->
-                    <div id="qr-container">
+                <!-- The board is measured on a 1920 × 1080 screen and scaled to
+                     any other (live.css: --u). -->
+                <section id="host-lobby" class="stage poll-lobby" aria-label="Warteraum">
+                    <div class="strip">
+                        <h1>Mitmachen</h1>
+                        <p>
+                            <span id="player-count">0</span>
+                            <span id="player-count-words">sind dabei</span>
+                        </p>
+                    </div>
+                    <div class="lobby">
                         <div class="lobby-join">
-                            <h3>QR-Code scannen oder URL eingeben, um beizutreten</h3>
                             <div
                                 id="qrcode"
                                 role="button"
                                 tabindex="0"
                                 aria-label="QR-Code vergrößern"
-                                title="Klicken zum Vergrößern"
+                                title="Antippen zum Vergrößern"
                             ></div>
-                            <p class="qr-enlarge-hint">Klicken zum Vergrößern</p>
-                            <p class="join-step">
-                                URL eingeben:
-                                <a id="join-link" class="join-link" href="#" target="_blank"></a>
+                            <p>
+                                oder
+                                <a id="join-link" class="join-link" href="#" target="_blank"></a
+                                ><br />mit dem Code
                             </p>
-                            <p class="join-step">
-                                Dann Code eingeben:
-                                <span id="room-id" class="room-code"></span>
-                            </p>
+                            <p id="room-id" class="room-code"></p>
                         </div>
-                        <div class="lobby-roster">
-                            <p class="player-count-line">
-                                Verbundene Spieler: <span id="player-count">0</span>
-                            </p>
+                        <div class="lobby-side">
                             <div class="players-list" id="players-list"></div>
                             <p id="duplicate-names-hint" class="duplicate-names-hint hidden">
-                                ⚠️ Manche Namen kommen doppelt vor – oft dieselbe Person auf zwei
-                                Geräten. Tippe auf einen Namen, um ihn zu ändern.
+                                Doppelte Namen sind oft eine Person mit zwei Geräten. Tippe auf
+                                einen Namen, um ihn zu ändern.
                             </p>
-                            <p class="player-hint">Tippe auf einen Namen, um ihn zu ändern.</p>
-                            <button id="show-composer-btn" class="btn btn-accent btn-block">
-                                Frage erstellen
+                            <div class="stage-actions">
+                                <button id="show-composer-btn" class="push">Frage stellen</button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section id="host-composer" class="setup hidden">
+                    <h1>Neue Frage</h1>
+
+                    <section class="setup-step">
+                        <label for="composer-question"><h2>Frage</h2></label>
+                        <textarea
+                            id="composer-question"
+                            maxlength="3000"
+                            placeholder="z. B. Wohin geht der Wandertag?"
+                            rows="2"
+                        ></textarea>
+                        <div id="suggestion-box" class="suggestion-box hidden">
+                            <i data-icon="bulb" data-size="26"></i>
+                            <div>
+                                <p id="suggestion-text" class="suggestion-text"></p>
+                                <div class="suggestion-actions">
+                                    <button
+                                        type="button"
+                                        id="apply-suggestion-btn"
+                                        class="link-btn"
+                                    >
+                                        Übernehmen
+                                    </button>
+                                    <button
+                                        type="button"
+                                        id="cycle-suggestion-btn"
+                                        class="link-btn"
+                                    >
+                                        Anderer Vorschlag
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="setup-step">
+                        <h2 id="source-label">Zur Wahl stehen</h2>
+                        <div
+                            class="source-choices"
+                            role="radiogroup"
+                            aria-labelledby="source-label"
+                        >
+                            <label>
+                                <input type="radio" name="poll-source" value="players" checked />
+                                Alle, die dabei sind
+                            </label>
+                            <label>
+                                <input type="radio" name="poll-source" value="fixed" />
+                                Eigene Antworten
+                            </label>
+                        </div>
+                        <div id="fixed-options-section" class="hidden">
+                            <div id="composer-options"></div>
+                            <button id="add-option-btn" type="button" class="push-quiet">
+                                Noch eine Antwort
                             </button>
                         </div>
-                    </div>
-                </section>
+                    </section>
 
-                <section id="host-composer" class="hidden">
-                    <h2>Neue Umfrage</h2>
-                    <label for="composer-question">Frage:</label>
-                    <textarea
-                        id="composer-question"
-                        maxlength="3000"
-                        placeholder="z. B. Wer soll Klassensprecher werden?"
-                        rows="2"
-                    ></textarea>
-
-                    <div id="suggestion-box" class="suggestion-box hidden">
-                        <span class="suggestion-marker" aria-hidden="true">💡</span>
-                        <div class="suggestion-body">
-                            <div class="suggestion-headline">
-                                <span class="suggestion-eyebrow">Vorschlag</span>
-                                <span class="suggestion-title-pill" id="suggestion-title"></span>
+                    <section class="setup-step">
+                        <h2>Regeln</h2>
+                        <div class="rules">
+                            <div>
+                                <label class="field-label" for="composer-picks"
+                                    >Favoriten pro Person</label
+                                >
+                                <span class="rule-inputs">
+                                    <input
+                                        type="number"
+                                        id="composer-picks"
+                                        min="1"
+                                        max="20"
+                                        value="1"
+                                        inputmode="numeric"
+                                    />
+                                    <span id="composer-picks-note"></span>
+                                </span>
                             </div>
-                            <p class="suggestion-text" id="suggestion-text"></p>
-                            <div class="suggestion-actions">
-                                <button
-                                    type="button"
-                                    id="apply-suggestion-btn"
-                                    class="suggestion-link"
+                            <div>
+                                <label class="field-label" for="composer-reveal"
+                                    >Plätze im Ergebnis</label
                                 >
-                                    Übernehmen
-                                </button>
-                                <button
-                                    type="button"
-                                    id="cycle-suggestion-btn"
-                                    class="suggestion-link suggestion-link-muted"
-                                >
-                                    Anderer Vorschlag
-                                </button>
+                                <span class="rule-inputs">
+                                    <input
+                                        type="number"
+                                        id="composer-reveal"
+                                        min="1"
+                                        max="20"
+                                        value="3"
+                                        inputmode="numeric"
+                                    />
+                                    <label class="rule-check">
+                                        <input type="checkbox" id="composer-reveal-all" />
+                                        alle
+                                    </label>
+                                </span>
+                            </div>
+                            <div>
+                                <label class="field-label" for="composer-duration">Sekunden</label>
+                                <span class="rule-inputs">
+                                    <input
+                                        type="number"
+                                        id="composer-duration"
+                                        min="5"
+                                        max="600"
+                                        value="45"
+                                        inputmode="numeric"
+                                    />
+                                    <label class="rule-check">
+                                        <input type="checkbox" id="composer-untimed" />
+                                        ohne Zeitlimit
+                                    </label>
+                                </span>
                             </div>
                         </div>
-                    </div>
+                    </section>
 
-                    <fieldset class="composer-fieldset">
-                        <legend>Antwortquelle</legend>
-                        <label class="radio-label">
-                            <input type="radio" name="poll-source" value="players" checked />
-                            Spielernamen (aktuelle Lobby)
-                        </label>
-                        <label class="radio-label">
-                            <input type="radio" name="poll-source" value="fixed" />
-                            Eigene Optionen
-                        </label>
-                    </fieldset>
-
-                    <div id="fixed-options-section" class="hidden">
-                        <label>Optionen:</label>
-                        <div id="composer-options"></div>
-                        <button id="add-option-btn" type="button" class="btn">
-                            Option hinzufügen
-                        </button>
-                    </div>
-
-                    <div class="composer-row">
-                        <label for="composer-picks">
-                            Auswahlen pro Person
-                            <span class="composer-help">
-                                — wie viele Auswahlen jede Person trifft (Rangfolge zählt)
-                            </span>
-                            :
-                        </label>
-                        <input
-                            type="number"
-                            id="composer-picks"
-                            min="1"
-                            max="20"
-                            value="1"
-                            class="duration-input"
-                        />
-                    </div>
-
-                    <div class="composer-row">
-                        <label for="composer-reveal">
-                            Anzahl Ergebnisse
-                            <span class="composer-help">
-                                — wie viele Ergebnisse das Podium anzeigt
-                            </span>
-                            :
-                        </label>
-                        <label class="checkbox-label">
-                            <input type="checkbox" id="composer-reveal-all" />
-                            Alle anzeigen
-                        </label>
-                        <input
-                            type="number"
-                            id="composer-reveal"
-                            min="1"
-                            max="20"
-                            value="3"
-                            class="duration-input"
-                        />
-                    </div>
-
-                    <div class="composer-row">
-                        <label for="composer-duration">Dauer (Sekunden, max 600):</label>
-                        <input
-                            type="number"
-                            id="composer-duration"
-                            min="5"
-                            max="600"
-                            value="45"
-                            class="duration-input"
-                        />
-                        <label class="checkbox-label">
-                            <input type="checkbox" id="composer-untimed" />
-                            Ohne Zeitlimit (du beendest die Umfrage)
-                        </label>
-                    </div>
-
-                    <div class="reveal-primary-actions">
-                        <button id="start-vote-btn" class="btn btn-accent">Umfrage starten</button>
-                    </div>
-                    <div class="reveal-danger-zone">
-                        <button id="back-to-lobby-btn" type="button" class="session-end-link">
-                            Zurück zur Lobby
+                    <div class="setup-start">
+                        <button id="start-vote-btn" class="push">Umfrage starten</button>
+                        <button id="back-to-lobby-btn" type="button" class="link-btn">
+                            Zurück zum Warteraum
                         </button>
                     </div>
                 </section>
 
-                <section id="host-voting" class="hidden">
-                    <h2>Umfrage läuft…</h2>
-                    <h3 id="host-question-display" aria-live="polite"></h3>
-                    <div class="timer-bar-container" id="host-timer-container">
-                        <div class="timer-bar" id="host-timer-bar"></div>
+                <section id="host-voting" class="stage hidden" aria-label="Umfrage läuft">
+                    <h1 id="host-question-display" class="poll-question" aria-live="polite"></h1>
+                    <ul id="host-live-options" class="poll-options"></ul>
+                    <div class="stage-timer">
+                        <span class="answered" title="Abgegebene Stimmen"
+                            ><i data-icon="check" data-size="24" data-stroke="3"></i
+                            ><span id="host-answers-count">0</span>/<span id="host-total-players"
+                                >0</span
+                            ><span class="sr-only">haben abgestimmt</span></span
+                        >
+                        <div class="timer-track" id="host-timer-container">
+                            <div id="host-timer-bar"></div>
+                        </div>
+                        <span id="host-timer-seconds" class="timer-seconds"></span>
+                        <button id="end-vote-btn" class="push-quiet">Umfrage beenden</button>
                     </div>
-                    <p>
-                        Antworten:
-                        <span id="host-answers-count">0</span> /
-                        <span id="host-total-players">0</span>
-                    </p>
-                    <ul id="host-live-options" class="host-options-list"></ul>
-                    <button id="end-vote-btn" class="btn">Umfrage jetzt beenden</button>
                 </section>
 
-                <section id="host-reveal" class="hidden">
-                    <h2>Ergebnis</h2>
-                    <h3 id="host-reveal-question" aria-live="polite"></h3>
-                    <ol id="host-podium-list" class="podium-list"></ol>
-                    <p id="host-reveal-meta" class="reveal-meta"></p>
-                    <div class="reveal-primary-actions">
-                        <button id="next-question-btn" class="btn btn-accent">Nächste Frage</button>
+                <section id="host-reveal" class="stage hidden" aria-label="Ergebnis">
+                    <div class="strip">
+                        <p>Ergebnis</p>
+                        <p id="host-reveal-turnout"></p>
                     </div>
-                    <div class="reveal-danger-zone">
-                        <button id="end-session-btn" type="button" class="session-end-link">
-                            Sitzung beenden
+                    <h1 id="host-reveal-question" class="poll-question" aria-live="polite"></h1>
+                    <ol id="host-podium-list" class="poll-result"></ol>
+                    <div class="stage-actions">
+                        <p id="host-reveal-meta"></p>
+                        <button id="end-session-btn" type="button" class="push-quiet">
+                            Beenden
                         </button>
+                        <button id="next-question-btn" class="push">Nächste Frage</button>
                     </div>
                 </section>
             </div>
 
-            <div id="player-view" class="view card">
-                <div id="join-form">
-                    <h2>Umfrage beitreten</h2>
-                    <label for="room-code-input" class="sr-only">Raumcode</label>
+            <!-- ── The students' side ─────────────────────────────────── -->
+            <div id="player-view" class="view">
+                <div id="join-form" class="join">
+                    <h1>Abstimmen</h1>
+                    <label class="field-label" for="room-code-input">Code von der Tafel</label>
                     <input
                         type="text"
                         id="room-code-input"
-                        placeholder="Code vom Beamer, z. B. AB 12"
+                        placeholder="AB 12"
                         autocapitalize="characters"
                         autocorrect="off"
                         spellcheck="false"
@@ -312,94 +317,102 @@
                         enterkeyhint="next"
                         maxlength="8"
                     />
-                    <label for="player-name-input" class="sr-only">Dein Name</label>
+                    <label class="field-label" for="player-name-input">Dein Name</label>
                     <input
                         type="text"
                         id="player-name-input"
-                        placeholder="Dein Name"
                         autocomplete="off"
                         autocapitalize="words"
                         enterkeyhint="go"
                         maxlength="50"
                     />
-                    <button id="join-btn" class="btn btn-block">Beitreten</button>
-                    <p class="join-hint">Oder den QR-Code am Beamer scannen.</p>
+                    <button id="join-btn" class="push">Mitmachen</button>
                 </div>
 
-                <div id="player-waiting" class="hidden">
-                    <h2>Bereit</h2>
-                    <p id="player-waiting-status">
-                        Du bist drin — wir warten auf die nächste Umfrage.
-                    </p>
-                    <p class="player-hint" id="player-name-display"></p>
+                <div id="player-waiting" class="phone hidden">
+                    <div class="phone-centre">
+                        <svg class="urn" viewBox="0 0 240 230" aria-hidden="true">
+                            <g class="urn-slip">
+                                <rect x="72" y="34" width="96" height="92" rx="4" />
+                                <path d="M88 56h64M88 74h44" />
+                            </g>
+                            <rect class="urn-box" x="24" y="104" width="192" height="120" rx="8" />
+                            <rect class="urn-lid" x="12" y="92" width="216" height="22" rx="6" />
+                            <path class="urn-sign" d="M100 168l14 14 28-30" />
+                        </svg>
+                        <h1 id="player-name-display"></h1>
+                        <p id="player-waiting-status" role="status"></p>
+                    </div>
                 </div>
 
-                <div id="player-vote" class="hidden">
-                    <h3 id="player-question-text" aria-live="polite"></h3>
-                    <div class="timer-bar-container" id="player-timer-container">
-                        <div class="timer-bar" id="player-timer-bar"></div>
+                <div id="player-vote" class="phone hidden">
+                    <div class="phone-timer" id="player-timer-container">
+                        <div class="timer-track"><div id="player-timer-bar"></div></div>
+                        <span id="player-timer-seconds" class="timer-seconds"></span>
                     </div>
-                    <p id="player-vote-hint" class="player-hint"></p>
-
-                    <div id="rank-list-wrapper">
-                        <h4>Deine Rangfolge:</h4>
-                        <ol id="rank-list" class="rank-list"></ol>
-                        <p id="rank-list-empty" class="rank-list-empty" aria-live="polite">
-                            Tippe unten eine Option an, um sie zu wählen.
-                        </p>
+                    <h1 id="player-question-text" aria-live="polite"></h1>
+                    <p id="player-vote-hint"></p>
+                    <div
+                        id="rank-options"
+                        class="choices"
+                        role="group"
+                        aria-label="Zur Wahl stehen"
+                    ></div>
+                    <div class="submit-bar">
+                        <p id="vote-summary" class="vote-summary" aria-live="polite"></p>
+                        <button id="submit-vote-btn" class="push" disabled>Stimme abgeben</button>
                     </div>
-
-                    <div id="rank-options-wrapper">
-                        <h4>Optionen:</h4>
-                        <div id="rank-options" class="rank-options"></div>
-                    </div>
-
-                    <button id="submit-vote-btn" class="btn btn-accent btn-block" disabled>
-                        Stimme abgeben
-                    </button>
                 </div>
 
-                <div id="player-submitted" class="hidden">
-                    <div class="submitted-status" data-state="submitted">
-                        <div class="submitted-icon" aria-hidden="true">✓</div>
-                        <div class="submitted-label">Stimme abgegeben</div>
+                <div id="player-submitted" class="phone hidden">
+                    <div class="phone-centre">
+                        <svg class="urn" viewBox="0 0 240 230" aria-hidden="true">
+                            <g class="urn-slip">
+                                <rect x="72" y="34" width="96" height="92" rx="4" />
+                                <path d="M88 56h64M88 74h44" />
+                            </g>
+                            <rect class="urn-box" x="24" y="104" width="192" height="120" rx="8" />
+                            <rect class="urn-lid" x="12" y="92" width="216" height="22" rx="6" />
+                            <path class="urn-sign" d="M100 168l14 14 28-30" />
+                        </svg>
+                        <h1>Deine Stimme ist drin.</h1>
+                        <p>Das Ergebnis kommt, sobald alle abgestimmt haben.</p>
+                        <details id="submitted-picks-echo" class="own-vote"></details>
                     </div>
-                    <p class="submitted-wait">Warten auf die Auswertung…</p>
-                    <div id="submitted-picks-echo" class="picks-echo"></div>
                 </div>
 
-                <div id="player-reveal" class="hidden">
-                    <h2>Ergebnis</h2>
-                    <h3 id="player-reveal-question" aria-live="polite"></h3>
-                    <ol id="player-podium-list" class="podium-list"></ol>
-                    <div id="player-picks-echo" class="picks-echo"></div>
-                    <p id="player-reveal-status">Warten auf nächste Umfrage…</p>
+                <div id="player-reveal" class="phone hidden">
+                    <p class="result-position">Ergebnis</p>
+                    <h1 id="player-reveal-question" aria-live="polite"></h1>
+                    <ol id="player-podium-list" class="poll-result"></ol>
+                    <details id="player-picks-echo" class="own-vote"></details>
+                    <p class="result-waiting">Bleib dran, falls noch eine Frage kommt.</p>
                 </div>
             </div>
-        </div>
+        </main>
 
         <div id="qr-modal-overlay" class="qr-modal-overlay hidden">
-            <div id="qr-modal-content" class="qr-modal-content">
+            <div
+                id="qr-modal-content"
+                class="qr-modal-content"
+                role="dialog"
+                aria-label="Mitmachen"
+            >
                 <button id="qr-modal-close" class="qr-modal-close" aria-label="Schließen">
-                    &times;
+                    <i data-icon="cross" data-size="28"></i>
                 </button>
-                <h3>QR-Code scannen oder URL eingeben, um beizutreten</h3>
                 <div id="large-qrcode"></div>
                 <p>
-                    URL:
-                    <a id="join-link-modal" class="join-link" href="#" target="_blank"></a>
-                </p>
-                <p>
-                    Code:
-                    <span id="modal-room-id" class="room-code"></span>
+                    oder <a id="join-link-modal" class="join-link" href="#" target="_blank"></a> mit
+                    dem Code <span id="modal-room-id" class="room-code"></span>
                 </p>
             </div>
         </div>
 
-        <!-- Privacy notice: only on the start screen, so nobody leaves a running
-             session by tapping it (toggled in showTopView). -->
-        <footer id="privacy-footer" style="text-align: center; margin-top: 20px; font-size: 0.9em">
-            <p><a href="datenschutz.html" class="footer-link">Datenschutzhinweise</a></p>
+        <!-- Only on the first screen, so nobody leaves a running session by an
+             accidental tap. -->
+        <footer id="privacy-footer">
+            <a href="datenschutz.html" class="footer-link">Datenschutz</a>
         </footer>
 
         <script src="poll.js"></script>

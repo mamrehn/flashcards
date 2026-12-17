@@ -107,17 +107,61 @@ function showTopView(id) {
     document.querySelector('#privacy-footer')?.classList.toggle('hidden', id !== 'role-selection');
 }
 
+const HOST_STEPS = ['host-lobby', 'host-composer', 'host-voting', 'host-reveal'];
+const PLAYER_STEPS = [
+    'join-form',
+    'player-waiting',
+    'player-vote',
+    'player-submitted',
+    'player-reveal',
+];
+
 /**
- * Within host-view or player-view, show one sub-section and hide its siblings.
- * @param {string[]} allIds
+ * Within host-view or player-view, show one step and hide its siblings. The
+ * view carries the step as data-step (poll.css: the door moves with it).
+ * @param {string[]} steps - HOST_STEPS or PLAYER_STEPS
  * @param {string} showId
  */
-function showOnly(allIds, showId) {
-    for (const id of allIds) {
-        const el = document.querySelector(`#${CSS.escape(id)}`);
-        if (!el) continue;
-        el.classList.toggle('hidden', id !== showId);
+function showStep(steps, showId) {
+    const shown = document.querySelector(`#${CSS.escape(showId)}`);
+    const isNew = shown.classList.contains('hidden');
+    for (const id of steps) {
+        document.querySelector(`#${CSS.escape(id)}`).classList.toggle('hidden', id !== showId);
     }
+    shown.closest('.view').dataset.step = showId;
+    if (!isNew) return;
+    globalThis.scrollTo(0, 0);
+    if (shown.classList.contains('phone')) {
+        shown.classList.add('phase-fly-up');
+        shown.addEventListener('animationend', () => shown.classList.remove('phase-fly-up'), {
+            once: true,
+        });
+    }
+}
+
+/**
+ * @param {string} tag
+ * @param {string} [className]
+ * @param {string} [text]
+ * @returns {HTMLElement}
+ */
+function make(tag, className = '', text = '') {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text) el.textContent = text;
+    return el;
+}
+
+const NUMBER_WORDS = 'null einen zwei drei vier fünf sechs sieben acht neun zehn elf zwölf'.split(
+    ' '
+);
+
+/**
+ * @param {number} n
+ * @returns {string} "zwei", from 13 on "13"
+ */
+function inWords(n) {
+    return NUMBER_WORDS[n] ?? String(n);
 }
 
 /**
@@ -450,6 +494,7 @@ function collectDom() {
         joinLink: document.querySelector('#join-link'),
         roomIdEl: document.querySelector('#room-id'),
         playerCountEl: document.querySelector('#player-count'),
+        playerCountWords: document.querySelector('#player-count-words'),
         playersListEl: document.querySelector('#players-list'),
         duplicateNamesHint: document.querySelector('#duplicate-names-hint'),
         roomLockBtn: document.querySelector('#room-lock-btn'),
@@ -460,7 +505,6 @@ function collectDom() {
         // Composer
         composerQuestion: document.querySelector('#composer-question'),
         suggestionBox: document.querySelector('#suggestion-box'),
-        suggestionTitle: document.querySelector('#suggestion-title'),
         suggestionText: document.querySelector('#suggestion-text'),
         applySuggestionBtn: document.querySelector('#apply-suggestion-btn'),
         cycleSuggestionBtn: document.querySelector('#cycle-suggestion-btn'),
@@ -469,6 +513,7 @@ function collectDom() {
         composerOptionsList: document.querySelector('#composer-options'),
         addOptionBtn: document.querySelector('#add-option-btn'),
         composerPicks: document.querySelector('#composer-picks'),
+        composerPicksNote: document.querySelector('#composer-picks-note'),
         composerReveal: document.querySelector('#composer-reveal'),
         composerRevealAll: document.querySelector('#composer-reveal-all'),
         composerDuration: document.querySelector('#composer-duration'),
@@ -480,6 +525,7 @@ function collectDom() {
         hostQuestionDisplay: document.querySelector('#host-question-display'),
         hostTimerBar: document.querySelector('#host-timer-bar'),
         hostTimerContainer: document.querySelector('#host-timer-container'),
+        hostTimerSeconds: document.querySelector('#host-timer-seconds'),
         hostAnswersCount: document.querySelector('#host-answers-count'),
         hostTotalPlayers: document.querySelector('#host-total-players'),
         hostLiveOptions: document.querySelector('#host-live-options'),
@@ -488,6 +534,7 @@ function collectDom() {
         // Reveal (host)
         hostRevealQuestion: document.querySelector('#host-reveal-question'),
         hostPodiumList: document.querySelector('#host-podium-list'),
+        hostRevealTurnout: document.querySelector('#host-reveal-turnout'),
         hostRevealMeta: document.querySelector('#host-reveal-meta'),
         nextQuestionBtn: document.querySelector('#next-question-btn'),
         endSessionBtn: document.querySelector('#end-session-btn'),
@@ -501,16 +548,15 @@ function collectDom() {
         playerQuestionText: document.querySelector('#player-question-text'),
         playerTimerBar: document.querySelector('#player-timer-bar'),
         playerTimerContainer: document.querySelector('#player-timer-container'),
+        playerTimerSeconds: document.querySelector('#player-timer-seconds'),
         playerVoteHint: document.querySelector('#player-vote-hint'),
-        rankList: document.querySelector('#rank-list'),
-        rankListEmpty: document.querySelector('#rank-list-empty'),
         rankOptions: document.querySelector('#rank-options'),
+        voteSummary: document.querySelector('#vote-summary'),
         submitVoteBtn: document.querySelector('#submit-vote-btn'),
         submittedPicksEcho: document.querySelector('#submitted-picks-echo'),
         playerRevealQuestion: document.querySelector('#player-reveal-question'),
         playerPodiumList: document.querySelector('#player-podium-list'),
         playerPicksEcho: document.querySelector('#player-picks-echo'),
-        playerRevealStatus: document.querySelector('#player-reveal-status'),
 
         // QR modal
         qrModalOverlay: document.querySelector('#qr-modal-overlay'),
@@ -582,8 +628,10 @@ function renderLargeQrCode(url) {
  * Open a fresh room. Called when user clicks "Umfrage hosten".
  */
 async function initHost() {
+    globalThis.useBoardTheme();
     showTopView('host-view');
-    showOnly(['host-lobby', 'host-composer', 'host-voting', 'host-reveal'], 'host-lobby');
+    renderHostDoor();
+    showStep(HOST_STEPS, 'host-lobby');
 
     hostWsReconnectAttempts = 0;
     hostSuppressReconnect = false;
@@ -592,6 +640,8 @@ async function initHost() {
     try {
         ws = await connectWithRetry(WS_URL);
     } catch {
+        // The waiting room covers the page header: without this there is no way back.
+        showTopView('role-selection');
         showMessage('Server nicht erreichbar. Bitte versuche es später erneut.', 'error');
         return;
     }
@@ -610,8 +660,10 @@ async function initHost() {
 function initHostReconnect(info) {
     hostRoomId = info.roomId;
     hostSessionId = info.sessionId;
+    globalThis.useBoardTheme();
     showTopView('host-view');
-    showOnly(['host-lobby', 'host-composer', 'host-voting', 'host-reveal'], 'host-lobby');
+    renderHostDoor();
+    showStep(HOST_STEPS, 'host-lobby');
     hostWsReconnectAttempts = 0;
     hostSuppressReconnect = false;
     reconnectHostWs();
@@ -839,7 +891,7 @@ function appendPlayerToActivePoll(rawName, sessionId) {
     }
 
     const taken = new Set(hostActivePoll.realOptions);
-    const baseName = (rawName || 'Spieler').trim() || 'Spieler';
+    const baseName = (rawName || 'Gast').trim() || 'Gast';
     let label = baseName;
     let suffix = 2;
     while (taken.has(label)) {
@@ -972,7 +1024,7 @@ function abortActiveVote(message) {
     hostAwaitingBallots = false;
     hostVoters.clear();
     if (message) showMessage(message, 'error');
-    showOnly(['host-lobby', 'host-composer', 'host-voting', 'host-reveal'], 'host-composer');
+    showStep(HOST_STEPS, 'host-composer');
 }
 
 /**
@@ -993,7 +1045,7 @@ function reconcileHostState(msg) {
             serverIds.add(p.sessionId);
             const existing = hostPlayers.get(p.sessionId);
             hostPlayers.set(p.sessionId, {
-                name: p.name || (existing && existing.name) || 'Spieler',
+                name: p.name || (existing && existing.name) || 'Gast',
                 isConnected: !!p.isConnected,
             });
             if (hostActivePoll && !hostPollEnding && p.hasAnswered) hostVoters.add(p.sessionId);
@@ -1022,7 +1074,7 @@ function reconcileHostState(msg) {
     if (Array.isArray(msg.pendingJoins)) {
         for (const req of msg.pendingJoins) {
             if (req && typeof req.requestId === 'string') {
-                hostJoinRequests.set(req.requestId, { name: req.name || 'Spieler' });
+                hostJoinRequests.set(req.requestId, { name: req.name || 'Gast' });
             }
         }
     }
@@ -1108,7 +1160,7 @@ function handleHostMessage(msg) {
         }
         case 'join_request': {
             if (typeof msg.requestId === 'string') {
-                hostJoinRequests.set(msg.requestId, { name: msg.name || 'Spieler' });
+                hostJoinRequests.set(msg.requestId, { name: msg.name || 'Gast' });
                 renderHostDoor();
             }
             break;
@@ -1124,7 +1176,7 @@ function handleHostMessage(msg) {
             break;
         }
         case 'quiz_terminated': {
-            showMessage('Sitzung wurde beendet.', 'info');
+            showMessage('Die Umfrage ist beendet.', 'info');
             hardResetHost();
             break;
         }
@@ -1187,6 +1239,19 @@ function nameKey(name) {
 }
 
 /**
+ * @param {string} sessionId
+ * @returns {HTMLButtonElement}
+ */
+function playerChip(sessionId) {
+    const chip = make('button', 'player-item player-chip');
+    chip.type = 'button';
+    chip.dataset.id = sessionId;
+    chip.append(make('span', 'player-name'));
+    chip.addEventListener('click', () => renamePlayer(sessionId));
+    return chip;
+}
+
+/**
  * Player chips. A name that appears more than once is flagged — in an
  * election that is usually one person on two devices (or a rejoin without
  * the saved session). Tapping a chip lets the host rename that player.
@@ -1194,6 +1259,7 @@ function nameKey(name) {
 function refreshPlayersUI() {
     const connected = [...hostPlayers.values()].filter((p) => p.isConnected);
     dom.playerCountEl.textContent = String(connected.length);
+    dom.playerCountWords.textContent = connected.length === 1 ? 'ist dabei' : 'sind dabei';
 
     const nameCounts = new Map();
     for (const p of hostPlayers.values()) {
@@ -1201,25 +1267,32 @@ function refreshPlayersUI() {
         nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
     }
 
-    dom.playersListEl.innerHTML = '';
-    for (const [sid, p] of hostPlayers) {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'player-chip' + (p.isConnected ? '' : ' disconnected');
-        const isDuplicate = nameCounts.get(nameKey(p.name)) > 1;
-        if (isDuplicate) chip.classList.add('duplicate');
-        chip.textContent = p.name;
-        if (!p.isConnected) chip.setAttribute('aria-label', `${p.name} (getrennt)`);
-        chip.title = isDuplicate
-            ? 'Dieser Name ist mehrfach im Raum. Tippen zum Umbenennen.'
-            : 'Tippen zum Umbenennen';
-        chip.addEventListener('click', () => renamePlayer(sid));
-        dom.playersListEl.append(chip);
-    }
-    const dupCount = [...nameCounts.values()].filter((n) => n > 1).length;
-    if (dom.duplicateNamesHint) {
-        dom.duplicateNamesHint.classList.toggle('hidden', dupCount === 0);
-    }
+    let crowd = 'class';
+    if (hostPlayers.size > 30) crowd = hostPlayers.size > 35 ? 'crowd' : 'many';
+    dom.playersListEl.dataset.crowd = crowd;
+
+    // Only new names slide in: keep the ones already on the board.
+    const known = new Map([...dom.playersListEl.children].map((el) => [el.dataset.id, el]));
+    dom.playersListEl.replaceChildren(
+        ...[...hostPlayers].map(([sid, p]) => {
+            const chip = known.get(sid) ?? playerChip(sid);
+            const isDuplicate = nameCounts.get(nameKey(p.name)) > 1;
+            chip.classList.toggle('disconnected', !p.isConnected);
+            chip.classList.toggle('duplicate', isDuplicate);
+            chip.classList.toggle('long-name', p.name.length > 9);
+            chip.firstChild.textContent = p.name;
+            if (p.isConnected) chip.removeAttribute('aria-label');
+            else chip.setAttribute('aria-label', `${p.name} (getrennt)`);
+            chip.title = isDuplicate
+                ? 'Dieser Name ist mehrfach im Raum. Tippen zum Ändern.'
+                : 'Tippen, um den Namen zu ändern';
+            return chip;
+        })
+    );
+    dom.duplicateNamesHint.classList.toggle(
+        'hidden',
+        [...nameCounts.values()].every((n) => n === 1)
+    );
     // The knock panel offers dropped-out seats, which just changed.
     renderHostDoor();
 }
@@ -1289,12 +1362,15 @@ function resolveJoinRequest(requestId, decision, sessionId) {
 /** Lock button state + the list of devices knocking at the door. */
 function renderHostDoor() {
     if (dom.roomLockBtn) {
-        dom.roomLockBtn.textContent = hostRoomLocked ? '🔒 Raum gesperrt' : '🔓 Raum offen';
+        dom.roomLockBtn.replaceChildren(
+            globalThis.symbols.icon(hostRoomLocked ? 'lock' : 'unlock', 24),
+            make('span', 'room-lock-text', hostRoomLocked ? 'Raum gesperrt' : 'Raum offen')
+        );
         dom.roomLockBtn.setAttribute('aria-pressed', String(hostRoomLocked));
         dom.roomLockBtn.classList.toggle('locked', hostRoomLocked);
         dom.roomLockBtn.title = hostRoomLocked
-            ? 'Neue Geräte müssen anklopfen. Tippen zum Öffnen (lässt Wartende herein).'
-            : 'Tippen zum Sperren: Neue Geräte müssen dann anklopfen.';
+            ? 'Raum gesperrt: Neue Geräte müssen anklopfen. Tippen zum Öffnen (lässt Wartende herein).'
+            : 'Raum offen. Tippen zum Sperren: Neue Geräte müssen dann anklopfen.';
     }
     const panel = dom.knockPanel;
     const list = dom.knockList;
@@ -1318,7 +1394,7 @@ function renderHostDoor() {
             select.setAttribute('aria-label', `Platz für ${req.name} wählen`);
             const placeholder = document.createElement('option');
             placeholder.value = '';
-            placeholder.textContent = 'Als getrennte Person …';
+            placeholder.textContent = 'Zurück auf den Platz von …';
             select.append(placeholder);
             // Suggest the seat with the same name first.
             const sorted = freeSeats.toSorted(
@@ -1339,12 +1415,12 @@ function renderHostDoor() {
         }
         const admit = document.createElement('button');
         admit.type = 'button';
-        admit.className = 'btn knock-admit';
-        admit.textContent = 'Neu zulassen';
+        admit.className = 'push-quiet knock-admit';
+        admit.textContent = 'Neu hereinlassen';
         admit.addEventListener('click', () => resolveJoinRequest(requestId, 'admit'));
         const deny = document.createElement('button');
         deny.type = 'button';
-        deny.className = 'btn knock-deny';
+        deny.className = 'push-quiet knock-deny';
         deny.textContent = 'Ablehnen';
         deny.addEventListener('click', () => resolveJoinRequest(requestId, 'deny'));
         actions.append(admit, deny);
@@ -1361,13 +1437,20 @@ function renderHostDoor() {
  * Switch from the lobby into the question composer.
  */
 function openComposer() {
-    showOnly(['host-lobby', 'host-composer', 'host-voting', 'host-reveal'], 'host-composer');
+    showStep(HOST_STEPS, 'host-composer');
     // Default to player-source on a fresh composer (typical use case is voting
     // on people in the room); preserve choice on subsequent openings.
     renderComposerOptionsList();
     updateFixedSectionVisibility();
     refreshSuggestionForInput();
+    updatePicksNote();
     dom.composerQuestion.focus();
+}
+
+/** With several favourites their order counts: say it where the number is set. */
+function updatePicksNote() {
+    const picks = Number.parseInt(dom.composerPicks.value, 10) || 1;
+    dom.composerPicksNote.textContent = picks > 1 ? 'Der erste zählt am meisten.' : '';
 }
 
 /**
@@ -1462,7 +1545,6 @@ function renderSuggestionBox() {
     }
     const s = POLL_SUGGESTIONS[currentSuggestionIdx];
     dom.suggestionBox.classList.remove('hidden');
-    dom.suggestionTitle.textContent = s.title;
     dom.suggestionText.textContent = s.question;
 }
 
@@ -1518,7 +1600,8 @@ function renderComposerOptionsList() {
         row.className = 'composer-option-row';
         const input = document.createElement('input');
         input.type = 'text';
-        input.placeholder = `Option ${idx + 1}`;
+        input.placeholder = `Antwort ${idx + 1}`;
+        input.setAttribute('aria-label', `Antwort ${idx + 1}`);
         input.value = val;
         input.maxLength = 400;
         input.addEventListener('input', () => {
@@ -1528,8 +1611,9 @@ function renderComposerOptionsList() {
         const rm = document.createElement('button');
         rm.type = 'button';
         rm.className = 'composer-option-remove';
-        rm.textContent = '×';
-        rm.title = 'Option entfernen';
+        rm.append(globalThis.symbols.icon('trash', 20));
+        rm.title = `Antwort ${idx + 1} entfernen`;
+        rm.setAttribute('aria-label', rm.title);
         rm.addEventListener('click', () => {
             composerFixedOptions.splice(idx, 1);
             if (composerFixedOptions.length < 2) {
@@ -1547,7 +1631,7 @@ function renderComposerOptionsList() {
  */
 function addComposerOption() {
     if (composerFixedOptions.length >= MAX_REAL_OPTIONS) {
-        showMessage(`Maximal ${MAX_REAL_OPTIONS} Optionen.`, 'info');
+        showMessage(`Mehr als ${MAX_REAL_OPTIONS} Antworten gehen nicht.`, 'info');
         return;
     }
     composerFixedOptions.push('');
@@ -1569,7 +1653,7 @@ function snapshotPlayerOptions() {
     const result = [];
     for (const [sid, p] of hostPlayers.entries()) {
         if (!p.isConnected) continue;
-        const baseName = (p.name || 'Spieler').trim() || 'Spieler';
+        const baseName = (p.name || 'Gast').trim() || 'Gast';
         const seen = taken.get(baseName) || 0;
         const label = seen === 0 ? baseName : `${baseName} (${seen + 1})`;
         taken.set(baseName, seen + 1);
@@ -1588,7 +1672,7 @@ function collectRealOptions(source) {
     if (source === 'players') {
         const entries = snapshotPlayerOptions();
         if (entries.length < 2) {
-            showMessage('Mindestens 2 verbundene Spieler nötig, um über sie abzustimmen.', 'error');
+            showMessage('Dafür müssen mindestens zwei dabei sein.', 'error');
             return null;
         }
         return entries;
@@ -1598,7 +1682,7 @@ function collectRealOptions(source) {
         .filter((s) => s.length > 0)
         .slice(0, MAX_REAL_OPTIONS);
     if (labels.length < 2) {
-        showMessage('Mindestens 2 Optionen sind nötig.', 'error');
+        showMessage('Schreib mindestens zwei Antworten.', 'error');
         return null;
     }
     return labels.map((label) => ({ label, sessionId: null }));
@@ -1641,7 +1725,7 @@ function readComposerNumericInputs(optionCount) {
 function startVote() {
     const question = (dom.composerQuestion.value || '').trim();
     if (!question) {
-        showMessage('Bitte gib eine Frage ein.', 'error');
+        showMessage('Schreib zuerst eine Frage.', 'error');
         dom.composerQuestion.focus();
         return;
     }
@@ -1729,28 +1813,61 @@ function startVote() {
 
     hostWs.send(JSON.stringify(payload));
 
-    showOnly(['host-lobby', 'host-composer', 'host-voting', 'host-reveal'], 'host-voting');
+    showStep(HOST_STEPS, 'host-voting');
     renderHostVotingView();
     startHostTimer(duration);
 }
 
 /**
- *
+ * Columns and type size for the options on the board, as large as the space
+ * allows: the names of a class in four or five columns, a few places in two.
+ * @param {string[]} options
+ * @param {number} height - room for all rows, in --u (a 1920 × 1080 screen)
+ * @returns {{cols: number, size: number, scrolls: boolean}} size in --u
+ */
+function optionsLayout(options, height) {
+    const n = options.length;
+    const longest = Math.max(...options.map((o) => o.length));
+    // Whole sentences wrap: one or two columns.
+    if (longest > 42) return { cols: n > 5 ? 2 : 1, size: n > 10 ? 32 : 46, scrolls: n > 12 };
+    let best = { cols: 1, size: 0 };
+    for (const cols of [2, 3, 4, 5, 6]) {
+        const rows = Math.ceil(n / cols);
+        const width = (1824 - 18 * (cols - 1)) / cols;
+        const size = Math.floor(
+            Math.min(84, width / (longest * 0.56 + 1.2), (height / rows - 18) / 1.9)
+        );
+        if (size > best.size) best = { cols, size };
+    }
+    // Below this nobody can read it from the back row: scroll instead.
+    const scrolls = best.size < 28;
+    return scrolls ? { cols: 5, size: 30, scrolls } : { ...best, scrolls };
+}
+
+/**
+ * @param {string} question
+ * @returns {'short'|'medium'|'long'} steps of the type size on the board
+ */
+function questionLength(question) {
+    if (question.length <= 60) return 'short';
+    return question.length <= 160 ? 'medium' : 'long';
+}
+
+/**
+ * The running vote on the board: question, what can be chosen, how many have
+ * voted. No counts per option: they would sway those who have not voted yet.
  */
 function renderHostVotingView() {
     if (!hostActivePoll) return;
-    dom.hostQuestionDisplay.textContent = hostActivePoll.question;
-    // No live tally during voting — would bias late voters and undermine
-    // anonymity. The host sees only the submission count and the options
-    // (without counts), and gets the full Borda ranking on reveal.
-    dom.hostLiveOptions.innerHTML = '';
-    for (const opt of hostActivePoll.realOptions) {
-        const li = document.createElement('li');
-        const name = document.createElement('span');
-        name.textContent = opt;
-        li.append(name);
-        dom.hostLiveOptions.append(li);
-    }
+    const { question, realOptions } = hostActivePoll;
+    dom.hostQuestionDisplay.textContent = question;
+    dom.hostQuestionDisplay.dataset.length = questionLength(question);
+    const height = { short: 700, medium: 640, long: 460 }[questionLength(question)];
+    const { cols, size, scrolls } = optionsLayout(realOptions, height);
+    dom.hostLiveOptions.style.setProperty('--cols', String(cols));
+    dom.hostLiveOptions.style.setProperty('--size', String(size));
+    dom.hostLiveOptions.classList.toggle('scrolls', scrolls);
+    dom.hostLiveOptions.replaceChildren(...realOptions.map((o) => make('li', 'poll-option', o)));
     refreshHostVotingProgress();
 }
 
@@ -1772,14 +1889,16 @@ function startHostTimer(seconds) {
     if (hostTimerInterval) clearInterval(hostTimerInterval);
     clearEndVoteTimeout();
     dom.hostTimerBar.style.width = '100%';
-    // Untimed poll: no countdown, the bar just stays full.
-    if (dom.hostTimerContainer) dom.hostTimerContainer.classList.toggle('hidden', !seconds);
+    dom.hostTimerSeconds.textContent = seconds ? String(seconds) : '';
+    // Untimed poll: no countdown.
+    dom.hostTimerContainer.classList.toggle('hidden', !seconds);
     if (!seconds) return;
     const totalMs = seconds * 1000;
     const start = Date.now();
     hostTimerInterval = setInterval(() => {
         const remaining = Math.max(0, totalMs - (Date.now() - start));
         dom.hostTimerBar.style.width = `${(remaining / totalMs) * 100}%`;
+        dom.hostTimerSeconds.textContent = String(Math.ceil(remaining / 1000));
         if (remaining <= 0) {
             clearInterval(hostTimerInterval);
             hostTimerInterval = null;
@@ -1860,7 +1979,7 @@ function onBallotsReceived(ballots) {
     }
 
     renderHostReveal(podium, validBallots.length);
-    showOnly(['host-lobby', 'host-composer', 'host-voting', 'host-reveal'], 'host-reveal');
+    showStep(HOST_STEPS, 'host-reveal');
 }
 
 /**
@@ -1934,36 +2053,78 @@ function assignCompetitionRanks(sorted) {
 }
 
 /**
+ * How the numbers in the result come about.
+ * @param {number} picks - favourites per person
+ * @returns {string}
+ */
+function countingRule(picks) {
+    if (picks === 1) return 'Geheim abgestimmt, eine Stimme pro Person.';
+    return `Geheim abgestimmt. Platz 1 zählt ${inWords(picks)} Punkte, Platz ${picks} einen.`;
+}
+
+/**
+ * The result list, the same on the board and on the phones. The places appear
+ * from the last one up; with many of them only the top ones take turns.
+ * @param {HTMLElement} list
+ * @param {Array<{label: string, points: number, rank: number, mentions?: number}>} entries
+ * @param {{single: boolean, unit: [string, string]}} look - single: only the
+ *   winner was asked for; unit: singular and plural of what is counted
+ */
+function fillResultList(list, entries, { single, unit }) {
+    const best = Math.max(1, ...entries.map((e) => e.points));
+    const turns = Math.min(entries.length, 8);
+    list.classList.toggle('single-result', single);
+    list.toggleAttribute('data-many', entries.length > 5);
+    list.replaceChildren(
+        ...entries.map((entry, i) => {
+            const li = make('li', `rank-${entry.rank}`);
+            li.style.setProperty('--turn', String(Math.max(0, turns - 1 - i) + (i === 0 ? 1 : 0)));
+            const bar = make('span', 'podium-bar');
+            bar.append(make('i'));
+            bar.style.setProperty('--share', String((entry.points / best) * 100));
+            const words = entry.points === 1 ? unit[0] : unit[1];
+            const score = make('span', 'podium-score', String(entry.points));
+            score.append(single ? ` ${words}` : make('span', 'sr-only', ` ${words}`));
+            if (entry.mentions !== undefined) score.title = `${entry.mentions}× gewählt`;
+            li.append(
+                make('span', 'podium-rank', String(entry.rank)),
+                make('span', 'podium-name', entry.label),
+                bar,
+                score
+            );
+            return li;
+        })
+    );
+}
+
+/**
+ * @param {number} picks - favourites per person
+ * @returns {[string, string]} what the numbers count: votes, or points when
+ *   the order of several favourites matters
+ */
+function countedUnit(picks) {
+    return picks === 1 ? ['Stimme', 'Stimmen'] : ['Punkt', 'Punkte'];
+}
+
+/**
  * @param {Array<{label:string, points:number, mentions:number, rank:number}>} podium
  * @param {number} totalBallots
  */
 function renderHostReveal(podium, totalBallots) {
     if (!hostActivePoll) return;
-    dom.hostRevealQuestion.textContent = hostActivePoll.question;
-    dom.hostPodiumList.innerHTML = '';
-    // When the config asks for a single result, hide the redundant "1." prefix —
-    // there's no second place to number against. Ties still show all winners,
-    // just without a leading number on any of them.
-    dom.hostPodiumList.classList.toggle('single-result', hostActivePoll.revealCount === 1);
-    for (const entry of podium) {
-        dom.hostPodiumList.append(
-            buildPodiumItem(
-                entry.rank,
-                entry.label,
-                `${entry.points} Pkt · ${entry.mentions}× genannt`
-            )
-        );
-    }
-
+    const { question, picksPerVoter, revealCount } = hostActivePoll;
+    dom.hostRevealQuestion.textContent = question;
+    dom.hostRevealQuestion.dataset.length =
+        podium.length > 5 && question.length <= 160 ? 'medium' : questionLength(question);
+    fillResultList(dom.hostPodiumList, podium, {
+        single: revealCount === 1,
+        unit: countedUnit(picksPerVoter),
+    });
+    // Someone may have voted and left since.
     const connected = [...hostPlayers.values()].filter((p) => p.isConnected).length;
-    const revealTxt = hostActivePoll.revealCount === 'all' ? 'alle' : hostActivePoll.revealCount;
-    const metaTxt =
-        `${totalBallots} von ${connected} Stimmen · ` +
-        `Auswahlen pro Person: ${hostActivePoll.picksPerVoter} · ` +
-        `Ergebnisse: ${revealTxt} · ` +
-        `Quelle: ${hostActivePoll.source === 'players' ? 'Spielernamen' : 'eigene Optionen'} · ` +
-        'geheime Abstimmung';
-    dom.hostRevealMeta.textContent = metaTxt;
+    const present = Math.max(connected, totalBallots);
+    dom.hostRevealTurnout.textContent = `${totalBallots} von ${present} haben abgestimmt`;
+    dom.hostRevealMeta.textContent = countingRule(picksPerVoter);
 }
 
 /**
@@ -1985,7 +2146,7 @@ function nextQuestion() {
  * Host terminates the session entirely.
  */
 async function endSession() {
-    const ok = await uiConfirm('Sitzung wirklich beenden?', {
+    const ok = await uiConfirm('Umfrage beenden? Alle verlassen dann den Raum.', {
         confirmText: 'Beenden',
         danger: true,
     });
@@ -2044,10 +2205,7 @@ function hardResetHost() {
  */
 function openPlayerJoin() {
     showTopView('player-view');
-    showOnly(
-        ['join-form', 'player-waiting', 'player-vote', 'player-submitted', 'player-reveal'],
-        'join-form'
-    );
+    showStep(PLAYER_STEPS, 'join-form');
     // Auto-fill room code from ?room= if present.
     const params = new URLSearchParams(globalThis.location.search);
     const roomParam = (params.get('room') || '').toUpperCase();
@@ -2119,13 +2277,11 @@ async function submitJoin() {
 function initPlayerReconnect(info) {
     playerRoomCode = info.roomId;
     playerSessionId = info.sessionId;
-    playerName = info.name || 'Spieler';
+    playerName = info.name || 'Gast';
     showTopView('player-view');
-    showOnly(
-        ['join-form', 'player-waiting', 'player-vote', 'player-submitted', 'player-reveal'],
-        'player-waiting'
-    );
-    dom.playerWaitingStatus.textContent = 'Wiederverbindung läuft…';
+    showStep(PLAYER_STEPS, 'player-waiting');
+    dom.playerNameDisplay.textContent = `Gleich bist du wieder drin, ${playerName}.`;
+    dom.playerWaitingStatus.textContent = 'Verbindung wird aufgebaut …';
     // Suppress page-level back arrow during the brief reconnect window so
     // an accidental tap doesn't pull the player out before the WS lands.
     document.body.classList.add('player-in-game');
@@ -2247,14 +2403,11 @@ function handlePlayerMessage(msg) {
             // If the server replayed an active question via the join response,
             // the next message will be the question payload itself; we just
             // need to land on the waiting view in the meantime.
-            showOnly(
-                ['join-form', 'player-waiting', 'player-vote', 'player-submitted', 'player-reveal'],
-                'player-waiting'
-            );
+            showStep(PLAYER_STEPS, 'player-waiting');
+            dom.playerNameDisplay.textContent = `Du bist drin, ${playerName}!`;
             dom.playerWaitingStatus.textContent = msg.isReconnect
-                ? 'Wiederverbunden — warte auf nächste Umfrage.'
-                : 'Du bist drin — wir warten auf die nächste Umfrage.';
-            dom.playerNameDisplay.textContent = `Eingeloggt als ${playerName}`;
+                ? 'Wieder verbunden. Gleich kommt die nächste Frage.'
+                : 'Gleich kommt die erste Frage.';
             // Suppress page-level navigation while the player is in the room.
             document.body.classList.add('player-in-game');
             break;
@@ -2272,19 +2425,16 @@ function handlePlayerMessage(msg) {
             break;
         }
         case 'quiz_terminated': {
-            showMessage('Der Host hat die Sitzung beendet.', 'info');
+            showMessage('Die Umfrage ist zu Ende.', 'info');
             hardResetPlayer();
             break;
         }
         case 'join_pending': {
             // Locked room: wait at the door until the host decides.
-            showOnly(
-                ['join-form', 'player-waiting', 'player-vote', 'player-submitted', 'player-reveal'],
-                'player-waiting'
-            );
+            showStep(PLAYER_STEPS, 'player-waiting');
+            dom.playerNameDisplay.textContent = `Du hast angeklopft, ${playerName}.`;
             dom.playerWaitingStatus.textContent =
-                'Der Raum ist gesperrt – du hast angeklopft. Warte, bis die Lehrkraft dich hereinlässt …';
-            dom.playerNameDisplay.textContent = `Angemeldet als ${playerName}`;
+                'Der Raum ist gesperrt. Warte, bis die Lehrkraft dich hereinlässt.';
             document.body.classList.add('player-in-game');
             break;
         }
@@ -2292,7 +2442,7 @@ function handlePlayerMessage(msg) {
             if (typeof msg.name !== 'string' || !msg.name) break;
             playerName = msg.name;
             saveActiveSession('player', playerRoomCode, playerSessionId, { name: playerName });
-            dom.playerNameDisplay.textContent = `Eingeloggt als ${playerName}`;
+            dom.playerNameDisplay.textContent = `Du bist drin, ${playerName}!`;
             showMessage(`Die Lehrkraft hat deinen Namen geändert: ${playerName}`, 'info');
             break;
         }
@@ -2414,79 +2564,82 @@ function onOptionAppended(msg) {
  *
  */
 function renderVoteView() {
-    showOnly(
-        ['join-form', 'player-waiting', 'player-vote', 'player-submitted', 'player-reveal'],
-        'player-vote'
-    );
+    showStep(PLAYER_STEPS, 'player-vote');
     dom.playerQuestionText.textContent = playerCurrentQuestion;
-    const picks = playerCurrentMeta.picksPerVoter;
-    const cap = Math.min(picks, playerDisplayOptions.length);
-    const secrecy = playerCurrentAnonymous
-        ? ' Geheime Abstimmung: niemand sieht, wie du stimmst.'
+    dom.playerVoteHint.textContent = playerCurrentAnonymous
+        ? 'Geheim: Niemand sieht, wie du stimmst.'
         : '';
-    dom.playerVoteHint.textContent =
-        (cap === 1
-            ? 'Wähle deinen Favoriten.'
-            : `Wähle bis zu ${cap} in Reihenfolge deiner Präferenz (1 = höchste).`) + secrecy;
     renderRankPicker();
 }
 
 /**
- *
+ * The options as one list: a tap gives the next place, another tap takes it
+ * back. With a single favourite a tap simply moves the choice.
  */
 function renderRankPicker() {
-    // Ranked picks list (top): shows current 1., 2., 3., ... selection. Tap to
-    // remove from the ranking. When the host configured a single pick, the
-    // "1." prefix is redundant — `single-pick` hides it via CSS.
-    dom.rankList.innerHTML = '';
-    dom.rankList.classList.toggle(
-        'single-pick',
-        playerCurrentMeta && playerCurrentMeta.picksPerVoter === 1
-    );
-    if (playerSelectedRanks.length === 0) {
-        if (dom.rankListEmpty) dom.rankListEmpty.hidden = false;
-    } else {
-        if (dom.rankListEmpty) dom.rankListEmpty.hidden = true;
-        for (const [rank, rawIdx] of playerSelectedRanks.entries()) {
-            const li = document.createElement('li');
-            const realIdx = rawIdx - playerOptionIndexBase;
-            li.textContent = playerDisplayOptions[realIdx] || '?';
-            li.title = 'Tippen, um aus der Rangfolge zu entfernen';
-            li.addEventListener('click', () => {
-                playerSelectedRanks.splice(rank, 1);
+    const cap = Math.min(playerCurrentMeta.picksPerVoter, playerDisplayOptions.length);
+    const isFull = playerSelectedRanks.length >= cap;
+    const longest = Math.max(...playerDisplayOptions.map((o) => o.length));
+    dom.rankOptions.classList.toggle('in-two', playerDisplayOptions.length > 8 && longest <= 16);
+
+    const hadFocus = dom.rankOptions.contains(document.activeElement)
+        ? document.activeElement.dataset.index
+        : null;
+    dom.rankOptions.replaceChildren(
+        ...playerDisplayOptions.map((label, i) => {
+            const rawIdx = i + playerOptionIndexBase;
+            const place = playerSelectedRanks.indexOf(rawIdx);
+            const picked = place !== -1;
+            const btn = make('button', `choice${picked ? ' picked' : ''}`);
+            btn.type = 'button';
+            btn.dataset.index = String(rawIdx);
+            btn.disabled = isFull && !picked && cap > 1;
+            btn.setAttribute('aria-pressed', String(picked));
+            const mark = make('span', 'choice-rank');
+            if (picked && cap === 1) mark.append(globalThis.symbols.icon('check', 18, 3.2));
+            else if (picked) mark.textContent = String(place + 1);
+            btn.append(mark, make('span', '', label));
+            btn.addEventListener('click', () => {
+                if (picked) playerSelectedRanks.splice(place, 1);
+                else if (cap === 1) playerSelectedRanks = [rawIdx];
+                else playerSelectedRanks.push(rawIdx);
                 renderRankPicker();
             });
-            dom.rankList.append(li);
-        }
-    }
+            return btn;
+        })
+    );
+    if (hadFocus) dom.rankOptions.querySelector(`[data-index="${hadFocus}"]`)?.focus();
+    renderVoteBar(cap);
+}
 
-    // Option chips (bottom): tap to append to the ranking. Disabled when
-    // already picked or when picksPerVoter cap is reached.
-    dom.rankOptions.innerHTML = '';
-    const cap = Math.min(playerCurrentMeta.picksPerVoter, playerDisplayOptions.length);
-    const picked = new Set(playerSelectedRanks);
-    for (const [i, label] of playerDisplayOptions.entries()) {
-        const rawIdx = i + playerOptionIndexBase;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.textContent = label;
-        if (picked.has(rawIdx)) {
-            btn.classList.add('picked');
-            btn.disabled = true;
-        } else if (playerSelectedRanks.length >= cap) {
-            btn.disabled = true;
-            btn.title = `Du hast bereits ${cap} ausgewählt — entferne erst eine Wahl.`;
-        }
-        btn.addEventListener('click', () => {
-            if (playerSelectedRanks.length >= cap) return;
-            if (picked.has(rawIdx)) return;
-            playerSelectedRanks.push(rawIdx);
-            renderRankPicker();
-        });
-        dom.rankOptions.append(btn);
+/**
+ * The button says what to do next. In a long list the chosen ones may have
+ * scrolled away, so they are repeated above it.
+ * @param {number} cap - favourites per person
+ */
+function renderVoteBar(cap) {
+    const picks = playerSelectedRanks.map((rawIdx) => optionLabel(rawIdx));
+    dom.submitVoteBtn.disabled = picks.length === 0;
+    if (picks.length === 0) {
+        dom.submitVoteBtn.textContent =
+            cap === 1 ? 'Tippe deinen Favoriten an' : `Tippe bis zu ${inWords(cap)} Favoriten an`;
+        dom.voteSummary.textContent = cap === 1 ? '' : 'Der erste zählt am meisten.';
+        return;
     }
+    dom.submitVoteBtn.textContent = 'Stimme abgeben';
+    let summary = 'Nach dem Abgeben steht deine Wahl fest.';
+    if (playerDisplayOptions.length > 8) {
+        summary = cap === 1 ? picks[0] : picks.map((label, i) => `${i + 1}. ${label}`).join(', ');
+    }
+    dom.voteSummary.textContent = summary;
+}
 
-    dom.submitVoteBtn.disabled = playerSelectedRanks.length === 0;
+/**
+ * @param {number} rawIdx - index into the question's raw options
+ * @returns {string}
+ */
+function optionLabel(rawIdx) {
+    return playerDisplayOptions[rawIdx - playerOptionIndexBase] || '?';
 }
 
 /**
@@ -2499,7 +2652,7 @@ function submitVote() {
         return;
     }
     if (playerSelectedRanks.length === 0) {
-        showMessage('Wähle mindestens eine Option.', 'error');
+        showMessage('Tippe zuerst etwas an.', 'error');
         return;
     }
     playerWs.send(
@@ -2518,10 +2671,7 @@ function submitVote() {
  *
  */
 function renderSubmittedView() {
-    showOnly(
-        ['join-form', 'player-waiting', 'player-vote', 'player-submitted', 'player-reveal'],
-        'player-submitted'
-    );
+    showStep(PLAYER_STEPS, 'player-submitted');
     renderPicksEcho(dom.submittedPicksEcho, playerSelectedRanks);
 }
 
@@ -2530,12 +2680,8 @@ function renderSubmittedView() {
  */
 function onResultReceived(msg) {
     stopPlayerTimer();
-    showOnly(
-        ['join-form', 'player-waiting', 'player-vote', 'player-submitted', 'player-reveal'],
-        'player-reveal'
-    );
+    showStep(PLAYER_STEPS, 'player-reveal');
     dom.playerRevealQuestion.textContent = playerCurrentQuestion;
-    dom.playerPodiumList.innerHTML = '';
     const leaderboard = Array.isArray(msg.leaderboard) ? msg.leaderboard : [];
     // The server's whitelist drops anything beyond {name, score} on each entry,
     // so the host can't ship pre-computed ranks. Recompute them client-side
@@ -2545,70 +2691,28 @@ function onResultReceived(msg) {
         points: Number.isFinite(Number(entry.score)) ? Number(entry.score) : 0,
     }));
     assignCompetitionRanks(withPoints);
-    const singleResult = playerCurrentMeta && playerCurrentMeta.revealCount === 1;
-    dom.playerPodiumList.classList.toggle('single-result', !!singleResult);
-    for (const entry of withPoints) {
-        const scoreTxt = `${entry.points} Pkt`;
-        dom.playerPodiumList.append(buildPodiumItem(entry.rank, entry.label, scoreTxt));
-    }
+    fillResultList(dom.playerPodiumList, withPoints, {
+        single: playerCurrentMeta?.revealCount === 1,
+        unit: countedUnit(playerCurrentMeta?.picksPerVoter),
+    });
     renderPicksEcho(dom.playerPicksEcho, playerSelectedRanks);
-    dom.playerRevealStatus.textContent = 'Warten auf nächste Umfrage…';
 }
 
 /**
- * Build a single <li> for a podium list. Used by both the host's full reveal
- * and the player's reveal so the visual treatment stays in lockstep.
- * @param {number} rank — 1-based competition rank.
- * @param {string} label
- * @param {string} scoreText
- * @returns {HTMLLIElement}
- */
-function buildPodiumItem(rank, label, scoreText) {
-    const li = document.createElement('li');
-    li.className = `rank-${rank}`;
-    const rankEl = document.createElement('span');
-    rankEl.className = 'podium-rank';
-    rankEl.textContent = `${rank}.`;
-    const name = document.createElement('span');
-    name.className = 'podium-name';
-    name.textContent = label;
-    const score = document.createElement('span');
-    score.className = 'podium-score';
-    score.textContent = scoreText;
-    li.append(rankEl, name, score);
-    return li;
-}
-
-/**
- * @param {HTMLElement} target
+ * The own vote, folded up: it is secret, and the neighbours look on.
+ * @param {HTMLDetailsElement} target
  * @param {number[]} picks
  */
 function renderPicksEcho(target, picks) {
-    if (!target) return;
-    target.innerHTML = '';
-    if (!picks || picks.length === 0) {
-        const p = document.createElement('p');
-        p.className = 'player-hint';
-        // After a reload the picks are gone from this tab (they are never
-        // stored anywhere else), but the server still counted the vote.
-        p.textContent = playerHasSubmitted
-            ? 'Deine Stimme wurde abgegeben.'
-            : 'Du hast keine Stimme abgegeben.';
-        target.append(p);
-        return;
-    }
-    const heading = document.createElement('h4');
-    heading.textContent = 'Deine Wahl:';
-    target.append(heading);
-    const ol = document.createElement('ol');
-    for (const rawIdx of picks) {
-        const realIdx = rawIdx - playerOptionIndexBase;
-        const label = playerDisplayOptions[realIdx] || '?';
-        const li = document.createElement('li');
-        li.textContent = label;
-        ol.append(li);
-    }
-    target.append(ol);
+    // After a reload the picks may be gone from this tab (they are never stored
+    // anywhere else); the server still counted the vote.
+    target.classList.toggle('hidden', picks.length === 0);
+    target.open = false;
+    const summary = make('summary', '', 'Deine Wahl ansehen');
+    summary.append(globalThis.symbols.icon('down', 18));
+    const list = make('ol');
+    list.append(...picks.map((rawIdx) => make('li', '', optionLabel(rawIdx))));
+    target.replaceChildren(summary, list);
 }
 
 /**
@@ -2616,16 +2720,17 @@ function renderPicksEcho(target, picks) {
  */
 function startPlayerTimer(seconds) {
     if (playerTimerInterval) clearInterval(playerTimerInterval);
-    if (!dom.playerTimerBar) return;
     dom.playerTimerBar.style.width = '100%';
+    dom.playerTimerSeconds.textContent = String(Math.ceil(seconds));
     // Untimed poll: no countdown and no auto-submit.
-    if (dom.playerTimerContainer) dom.playerTimerContainer.classList.toggle('hidden', !seconds);
+    dom.playerTimerContainer.classList.toggle('hidden', !seconds);
     if (!seconds) return;
     const totalMs = Math.max(1, seconds * 1000);
     const start = Date.now();
     playerTimerInterval = setInterval(() => {
         const remaining = Math.max(0, totalMs - (Date.now() - start));
         dom.playerTimerBar.style.width = `${(remaining / totalMs) * 100}%`;
+        dom.playerTimerSeconds.textContent = String(Math.ceil(remaining / 1000));
         if (remaining <= 0) {
             clearInterval(playerTimerInterval);
             playerTimerInterval = null;
@@ -2747,9 +2852,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (dom.roomLockBtn) dom.roomLockBtn.addEventListener('click', toggleRoomLock);
     dom.startVoteBtn.addEventListener('click', startVote);
-    dom.backToLobbyBtn.addEventListener('click', () => {
-        showOnly(['host-lobby', 'host-composer', 'host-voting', 'host-reveal'], 'host-lobby');
-    });
+    dom.backToLobbyBtn.addEventListener('click', () => showStep(HOST_STEPS, 'host-lobby'));
+    dom.composerPicks.addEventListener('input', updatePicksNote);
     dom.endVoteBtn.addEventListener('click', endVote);
     dom.nextQuestionBtn.addEventListener('click', nextQuestion);
     dom.endSessionBtn.addEventListener('click', endSession);
