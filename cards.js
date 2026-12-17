@@ -82,6 +82,9 @@ let selectedCategories = new Set();
 let deselectedChips = new Set();
 /** @type {Set<string>} Topic keys whose category panel is open (survives re-renders). */
 const expandedTopics = new Set();
+
+/** @type {boolean} The only deck was opened once; closing it by hand then sticks. */
+let openedSingleTopic = false;
 /** Counter for unique ids linking each topic toggle to its panel. */
 let topicPanelSeq = 0;
 /**
@@ -178,14 +181,28 @@ const SR_PASS_SCORE = 0.8;
 const SR_FAIL_SCORE = 0.5;
 
 /** Default Lernstand target (%) at which a set of cards counts as "mastered". */
-const MASTERY_TARGET = 80;
+const MASTERY_TARGET = 85;
 
 /**
  * Higher bar for identify decks: learning a whole roster (a class, a set of
  * flags…) means knowing *everyone*, so a set made up entirely of identify cards
- * only counts as mastered at 95 %, not the usual 80 %.
+ * only counts as mastered at 95 %, not the usual 85 %.
  */
 const MASTERY_TARGET_IDENTIFY = 95;
+
+/** How well a card sits (cardLevel), in words; signs and colours: icons.js, theme.css. */
+const LEVEL_WORDS = ['Üben', 'Wackelt', 'Fast', 'Sitzt'];
+
+/** Knowledge (0–1, see cardKnowledge) from which a card counts as sitting. */
+const SITS_FROM = 0.8;
+
+/** Card types: name and icon (icons.js: typeIcon) wherever a deck is described. */
+const TYPE_INFO = {
+    mc: { name: 'Multiple Choice', icon: 'mc' },
+    text: { name: 'Freitext', icon: 'text' },
+    matching: { name: 'Zuordnen', icon: 'match' },
+    identify: { name: 'Erkennen', icon: 'other' },
+};
 
 /** @type {{[cardKey: string]: {step: number, repetitions: number, nextReview: Date, lastReview?: Date, history: number[], confHistory: Array<number|null>}}} Spaced repetition data per card */
 let spacedRepetitionData = {};
@@ -220,6 +237,9 @@ let examDate = null;
 /** @type {number} Overall Lernstand of the active decks when the current session started */
 let sessionStartLernstand = 0;
 
+/** @type {number} How many cards of this round were sitting before it started */
+let sessionStartSitting = 0;
+
 /**
  * @type {string} Active scope of the Fortschritt → Übersicht dashboard:
  * '__all__' for the whole library, or a topic key (one imported ZIP/deck).
@@ -234,7 +254,10 @@ let progressScopeKey = '__all__';
 let fileInput;
 let appContent;
 let appTitle;
-let appSubtitle;
+let deckSignEl;
+let roundBarEl;
+let cardsPositionEl;
+let cardsTotalEl;
 let questionText;
 let questionBack;
 let questionCode;
@@ -245,7 +268,6 @@ let userAnswerContainer;
 let userAnswerDisplay;
 let optionsContainer;
 let optionsContainerBack;
-let selectedOptionsContainer;
 let standardAnswerContainer;
 let textExplanationContainer;
 let textExplanationContent;
@@ -254,11 +276,6 @@ let recallRating;
 let nextCardBtn;
 let calibrationModeCheckbox;
 let confidencePrompt;
-let progressBar;
-let cardsRemainingElement;
-let cardsCompletedElement;
-let correctCountElement;
-let incorrectCountElement;
 let feedbackElement;
 let finalScoreElement;
 let deckStatsContainer;
@@ -323,7 +340,10 @@ function initializeApp() {
     fileInput = document.querySelector('#file-input');
     appContent = document.querySelector('#app-content');
     appTitle = document.querySelector('#app-title');
-    appSubtitle = document.querySelector('#app-subtitle');
+    deckSignEl = document.querySelector('#deck-sign');
+    roundBarEl = document.querySelector('#round-bar');
+    cardsPositionEl = document.querySelector('#cards-position');
+    cardsTotalEl = document.querySelector('#cards-total');
     questionText = document.querySelector('#question-text');
     questionBack = document.querySelector('#question-back');
     questionCode = document.querySelector('#question-code');
@@ -334,7 +354,6 @@ function initializeApp() {
     userAnswerDisplay = document.querySelector('#user-answer-display');
     optionsContainer = document.querySelector('#options-container');
     optionsContainerBack = document.querySelector('#options-container-back');
-    selectedOptionsContainer = document.querySelector('#selected-options-container');
     standardAnswerContainer = document.querySelector('#standard-answer-container');
     textExplanationContainer = document.querySelector('#text-explanation-container');
     textExplanationContent = document.querySelector('#text-explanation-content');
@@ -343,11 +362,6 @@ function initializeApp() {
     nextCardBtn = document.querySelector('#next-card');
     calibrationModeCheckbox = document.querySelector('#calibration-mode');
     confidencePrompt = document.querySelector('#confidence-prompt');
-    progressBar = document.querySelector('#progress-bar');
-    cardsRemainingElement = document.querySelector('#cards-remaining');
-    cardsCompletedElement = document.querySelector('#cards-completed');
-    correctCountElement = document.querySelector('#correct-count');
-    incorrectCountElement = document.querySelector('#incorrect-count');
     feedbackElement = document.querySelector('#feedback');
     finalScoreElement = document.querySelector('#final-score');
     deckStatsContainer = document.querySelector('#deck-stats-container');
@@ -492,13 +506,6 @@ function initializeApp() {
     // Drop zone drag-and-drop
     setupDropZone();
 
-    // Explanations are opt-in: text cards use a native <details> (toggles by
-    // itself); multiple choice has one toggle for all option explanations.
-    // Both labels say what the next tap does.
-    textExplanationContainer.addEventListener('toggle', () => {
-        textExplanationContainer.querySelector('.explanation-label').textContent =
-            textExplanationContainer.open ? 'Erklärung ausblenden' : 'Erklärung anzeigen';
-    });
     mcExplanationsToggle.addEventListener('click', () => toggleMcExplanations());
 
     // Add Enter key support for answer submission
@@ -542,7 +549,7 @@ function initializeApp() {
     setupBackLink();
 
     // Hide the next button initially
-    nextCardBtn.style.display = 'none';
+    nextCardBtn.hidden = true;
 
     // Load saved decks + study data first, then render (so knowledge badges and
     // the menu summary have their data on the very first paint). Snapshots are
@@ -649,6 +656,22 @@ function handleCardFrontKeys(e) {
         return;
     }
 
+    // U, M, S set the confidence on every card type.
+    const confidence = { u: 1, m: 2, s: 3 }[e.key.toLowerCase()];
+    if (confidence && !confidencePrompt.classList.contains('hidden')) {
+        e.preventDefault();
+        confidencePrompt.querySelector(`.confidence-btn[data-confidence="${confidence}"]`)?.click();
+        return;
+    }
+
+    if (!matchingContainer.classList.contains('hidden')) {
+        const digit = Number.parseInt(e.key);
+        if (digit >= 1 && handleMatchingDigit(digit)) {
+            e.preventDefault();
+            return;
+        }
+    }
+
     // Space or Enter: show answer
     if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
@@ -692,6 +715,7 @@ function handleCardFrontKeys(e) {
     if (
         !confidencePrompt.classList.contains('hidden') &&
         optionsContainer.classList.contains('hidden') &&
+        matchingContainer.classList.contains('hidden') &&
         identifyChoicesEl.classList.contains('hidden') &&
         confNum >= 1 &&
         confNum <= 3
@@ -709,19 +733,12 @@ function handleCardFrontKeys(e) {
             e.preventDefault();
             const optionItem = options[num - 1];
             const checkbox = optionItem.querySelector('.option-checkbox');
-            checkbox.checked = !checkbox.checked;
-            optionItem.classList.toggle('selected', checkbox.checked);
-            optionItem.setAttribute('aria-checked', String(checkbox.checked));
-
-            const originalIndex = Number.parseInt(optionItem.dataset.index);
-            if (checkbox.checked) {
-                if (!selectedOptionIndices.includes(originalIndex)) {
-                    selectedOptionIndices.push(originalIndex);
-                }
-            } else {
-                const idx = selectedOptionIndices.indexOf(originalIndex);
-                if (idx !== -1) selectedOptionIndices.splice(idx, 1);
-            }
+            toggleOption(
+                checkbox,
+                optionItem,
+                selectedOptionIndices,
+                Number.parseInt(optionItem.dataset.index)
+            );
         }
     }
 }
@@ -732,7 +749,7 @@ function handleCardFrontKeys(e) {
  */
 function handleCardBackKeys(e) {
     // Enter or Space: next card (only when next button is visible)
-    if ((e.key === 'Enter' || e.key === ' ') && nextCardBtn.style.display !== 'none') {
+    if ((e.key === 'Enter' || e.key === ' ') && !nextCardBtn.hidden) {
         e.preventDefault();
         nextCardBtn.click();
         return;
@@ -810,22 +827,23 @@ function showUpdateNotification() {
 
     const notification = document.createElement('div');
     notification.id = 'update-notification';
+    notification.setAttribute('role', 'status');
 
     const messageSpan = document.createElement('span');
-    messageSpan.textContent = '\u{1F504} Eine neue Version ist verfügbar!';
+    messageSpan.textContent = 'Eine neue Version ist da.';
 
     const updateBtn = document.createElement('button');
-    updateBtn.textContent = 'Jetzt aktualisieren';
+    updateBtn.type = 'button';
+    updateBtn.textContent = 'Neu laden';
     updateBtn.addEventListener('click', applyUpdate);
 
     const dismissBtn = document.createElement('button');
-    dismissBtn.textContent = '\u2715';
+    dismissBtn.type = 'button';
+    dismissBtn.textContent = 'Später';
     dismissBtn.className = 'dismiss';
     dismissBtn.addEventListener('click', dismissUpdate);
 
-    notification.append(messageSpan);
-    notification.append(updateBtn);
-    notification.append(dismissBtn);
+    notification.append(messageSpan, updateBtn, dismissBtn);
     document.body.append(notification);
 }
 
@@ -882,6 +900,11 @@ function setupBackLink() {
     const backLink = document.querySelector('.back-link');
     if (!backLink || !appContent || !bookView) return;
 
+    const setLabel = (text) => {
+        backLink.title = text;
+        backLink.setAttribute('aria-label', text);
+    };
+
     const update = () => {
         const inBookView = !bookView.classList.contains('hidden');
         const previewId = new URLSearchParams(location.search).get('preview');
@@ -890,7 +913,7 @@ function setupBackLink() {
         // rather than to the cards.html deck-picker.
         if (inBookView && previewId) {
             backLink.href = `library.html?deck=${encodeURIComponent(previewId)}`;
-            backLink.title = 'Zurück zur Bibliothek';
+            setLabel('Zurück zur Bibliothek');
             return;
         }
 
@@ -899,7 +922,7 @@ function setupBackLink() {
             inBookView ||
             (progressView && !progressView.classList.contains('hidden'));
         backLink.href = inSession ? 'cards.html' : 'index.html';
-        backLink.title = inSession ? 'Zur Deck-Auswahl' : 'Zur Startseite';
+        setLabel(inSession ? 'Zur Deck-Auswahl' : 'Zur Startseite');
     };
 
     // From the Fortschritt hub, the ← is the single exit: soft-close it in place
@@ -1667,16 +1690,35 @@ function validateCards(cards) {
 // ============================================================================
 
 /**
- * Update the app title based on active decks
- * @param {Array<string>} deckNames - Names of active decks
+ * @param {string[]} deckNames - the decks of this round
  */
 function updateAppTitle(deckNames) {
-    appTitle.textContent =
-        deckNames.length === 1 && deckNames[0] === 'SR Buckets'
-            ? 'Wiederholung'
-            : decksTitle(deckNames);
-    // Hide the subtitle when a deck is active
-    appSubtitle.style.display = 'none';
+    if (deckNames.length === 1 && deckNames[0] === 'SR Buckets') {
+        setHeader('Wiederholung', 'Wiederholung');
+        return;
+    }
+    const title = decksTitle(deckNames);
+    const titles = new Set(deckNames.map((name) => deckDisplayTitle(name)));
+    setHeader(title, titles.size === 1 ? deckWords(deckNames[0]) : title);
+}
+
+/**
+ * @param {string} title
+ * @param {string} [words] - picks the deck sign next to the title; none without
+ */
+function setHeader(title, words = '') {
+    appTitle.textContent = title;
+    deckSignEl.replaceChildren(...(words ? [globalThis.symbols.deckIcon(words, 24)] : []));
+}
+
+/**
+ * Everything that says what a deck is about, to choose its sign.
+ * @param {string} deckName
+ * @returns {string}
+ */
+function deckWords(deckName) {
+    const meta = savedDecks[deckName]?.meta || {};
+    return [deckDisplayTitle(deckName), deckName, meta.learningUnit].filter(Boolean).join(' ');
 }
 
 /**
@@ -2138,49 +2180,26 @@ function buildTopics() {
 }
 
 /**
- * Build a category chip for a given type. Selected state is backed by the
- * `deselectedChips` model (chips are on by default), so it survives re-renders.
+ * Build a category chip for a given type: icon and number, e.g. 7 free-text
+ * cards. Selected state is backed by the `deselectedChips` model (chips are on
+ * by default), so it survives re-renders.
  * @param {'mc'|'text'|'matching'|'identify'} type
  * @param {number} count
  * @param {string} topicKey
  * @param {string} catName
  */
 function makeTypeChip(type, count, topicKey, catName) {
+    const { name, icon } = TYPE_INFO[type];
     const chip = document.createElement('button');
     chip.type = 'button';
     const selected = !deselectedChips.has(chipKey(topicKey, catName, type));
-    chip.className = `type-chip type-chip-${type}${selected ? ' selected' : ''}`;
+    chip.className = `type-chip${selected ? ' selected' : ''}`;
     chip.dataset.type = type;
     chip.dataset.topicKey = topicKey;
     chip.dataset.category = catName;
-    let chipLabel;
-    let chipTitle;
-    switch (type) {
-        case 'mc': {
-            chipLabel = 'MC';
-            chipTitle = 'Multiple-Choice-Karten in dieser Kategorie ein-/ausblenden';
-
-            break;
-        }
-        case 'matching': {
-            chipLabel = 'Zuordnung';
-            chipTitle = 'Zuordnungsaufgaben in dieser Kategorie ein-/ausblenden';
-
-            break;
-        }
-        case 'identify': {
-            chipLabel = 'Erkennen';
-            chipTitle = 'Erkennen-Karten (Bild ↔ Name) in dieser Kategorie ein-/ausblenden';
-
-            break;
-        }
-        default: {
-            chipLabel = 'Text';
-            chipTitle = 'Freitext-Karten in dieser Kategorie ein-/ausblenden';
-        }
-    }
-    chip.textContent = `${chipLabel} ${count}`;
-    chip.title = chipTitle;
+    chip.append(globalThis.symbols.typeIcon(icon, 17), String(count));
+    chip.title = `${name}: an- oder abwählen`;
+    chip.setAttribute('aria-label', `${count} ${name}`);
     chip.setAttribute('aria-pressed', String(selected));
     chip.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2193,6 +2212,28 @@ function makeTypeChip(type, count, topicKey, catName) {
         updateStartButtonState();
     });
     return chip;
+}
+
+/**
+ * Name the card-type icons once above the list, only those that occur.
+ * @param {Iterable<object>} topics
+ */
+function renderTypeLegend(topics) {
+    const legend = document.querySelector('#type-legend');
+    const used = new Set();
+    for (const topic of topics) for (const type of topicCardTypes(topic)) used.add(type);
+    // With a single type there are no chips, so there is nothing to explain.
+    legend.hidden = used.size < 2;
+    legend.replaceChildren(
+        ...Object.keys(TYPE_INFO)
+            .filter((type) => used.has(type))
+            .map((type) => {
+                const entry = document.createElement('span');
+                const { name, icon } = TYPE_INFO[type];
+                entry.append(globalThis.symbols.typeIcon(icon, 17), name);
+                return entry;
+            })
+    );
 }
 
 /**
@@ -2219,6 +2260,7 @@ function displaySavedDecks(searchTerm = '', preselectDeckNames = []) {
 
     // The search box only earns its space once the list gets long, and
     // "Alle"/"Keine" once there is more than the deck's own checkbox.
+    renderTypeLegend(topics.values());
     document.querySelector('.deck-search-container').hidden = topics.size < 4 && !searchTerm;
     document.querySelector('.select-actions').hidden = topics.size < 2;
 
@@ -2270,6 +2312,12 @@ function displaySavedDecks(searchTerm = '', preselectDeckNames = []) {
         }
     }
 
+    // With a single deck there is nothing to look for: its topics are open.
+    if (topics.size === 1 && !openedSingleTopic) {
+        openedSingleTopic = true;
+        expandedTopics.add([...topics.keys()][0]);
+    }
+
     let firstPreselected = null;
     for (const topic of matching) {
         const folder = buildTopicFolder(topic);
@@ -2308,13 +2356,13 @@ function topicCardTypes(topic) {
 }
 
 /**
- * One topic accordion: a header row (select-all checkbox + a disclosure button
- * carrying title, meta line and Lernstand) and the category panel.
- * @param {{key: string, title: string, subtitle: string, decks: string[],
- *   totalCards: number, categories: Map<string, object>}} topic
+ * Build one collapsible topic folder: tick box, sign, title with how its cards
+ * sit, and behind it the topics (categories) with their card types.
+ * @param {object} topic
  * @returns {HTMLElement}
  */
 function buildTopicFolder(topic) {
+    const { icon, deckIcon } = globalThis.symbols;
     const folder = document.createElement('div');
     folder.className = 'topic-folder';
     folder.dataset.topicKey = topic.key;
@@ -2324,7 +2372,6 @@ function buildTopicFolder(topic) {
     const header = document.createElement('div');
     header.className = 'topic-header';
 
-    // The label gives the small checkbox a full-height tap target.
     const checkWrap = document.createElement('label');
     checkWrap.className = 'topic-check';
     const checkbox = document.createElement('input');
@@ -2332,7 +2379,6 @@ function buildTopicFolder(topic) {
     checkbox.className = 'topic-checkbox';
     checkbox.dataset.topicKey = topic.key;
     checkbox.setAttribute('aria-label', `${topic.title} auswählen`);
-    // Derive the tri-state from how many of the topic's categories are selected.
     const catNames = [...topic.categories.keys()];
     const selCatCount = catNames.filter((c) => selectedCategories.has(catKey(topic.key, c))).length;
     checkbox.checked = selCatCount > 0 && selCatCount === catNames.length;
@@ -2355,23 +2401,26 @@ function buildTopicFolder(topic) {
     const titleEl = document.createElement('span');
     titleEl.className = 'topic-title';
     titleEl.textContent = topic.title;
+    titleBlock.append(titleEl);
+
+    const count = countLevels(cardKeysOf(topic.decks));
     const metaEl = document.createElement('span');
     metaEl.className = 'topic-subtitle';
-    const cardWord = topic.totalCards === 1 ? 'Karte' : 'Karten';
-    metaEl.textContent = [topic.subtitle, `${topic.totalCards} ${cardWord}`]
-        .filter(Boolean)
-        .join(' · ');
-    titleBlock.append(titleEl, metaEl);
-    toggle.append(titleBlock);
-
-    const knowledgeBadge = buildKnowledgeBadge(topic.decks);
-    if (knowledgeBadge) toggle.append(knowledgeBadge);
+    if (count.fresh === count.total) {
+        metaEl.textContent = `${formatCardCount(count.total)}, noch neu`;
+    } else {
+        const bar = document.createElement('span');
+        bar.className = 'level-bar';
+        drawLevelBar(bar, count);
+        titleBlock.append(bar);
+        metaEl.textContent = `${count.levels[3]} von ${count.total} sitzen`;
+    }
+    titleBlock.append(metaEl);
 
     const chevron = document.createElement('span');
     chevron.className = 'deck-chevron';
-    chevron.setAttribute('aria-hidden', 'true');
-    chevron.textContent = '▾';
-    toggle.append(chevron);
+    chevron.append(icon('down', 20));
+    toggle.append(deckIcon(deckWords(topic.decks[0]), 34), titleBlock, chevron);
 
     toggle.addEventListener('click', () => {
         const open = folder.classList.toggle('expanded');
@@ -2393,8 +2442,7 @@ function buildTopicFolder(topic) {
         return a[0].localeCompare(b[0], 'de');
     });
 
-    // Per-type chips only help when the deck mixes card types; with a single
-    // type they would just duplicate the category checkbox.
+    // Chips choose between card types, so a deck with one type needs none.
     const hasChips = topicCardTypes(topic).size > 1;
 
     for (const [catName, counts] of sortedCategories) {
@@ -2417,7 +2465,6 @@ function buildTopicFolder(topic) {
             updateStartButtonState();
         });
 
-        // Wrapping <label>: the whole name toggles the checkbox natively.
         const labelEl = document.createElement('label');
         labelEl.className = 'category-label';
         const nameEl = document.createElement('span');
@@ -2425,28 +2472,31 @@ function buildTopicFolder(topic) {
         nameEl.textContent = catName === '__uncategorized__' ? 'Allgemein' : catName;
         labelEl.append(catCheckbox, nameEl);
 
-        row.append(labelEl);
+        const types = Object.keys(TYPE_INFO).filter((type) => counts[type] > 0);
+        const countEl = document.createElement('span');
+        countEl.className = 'category-count';
+        countEl.textContent = String(types.reduce((sum, type) => sum + counts[type], 0));
+        row.append(labelEl, countEl);
         if (hasChips) {
             const chips = document.createElement('span');
             chips.className = 'type-chips';
-            for (const type of ['mc', 'text', 'matching', 'identify']) {
-                if ((counts[type] || 0) > 0) {
-                    chips.append(makeTypeChip(type, counts[type], topic.key, catName));
-                }
+            for (const type of types) {
+                chips.append(makeTypeChip(type, counts[type], topic.key, catName));
             }
             row.append(chips);
         }
         catsContainer.append(row);
     }
 
-    // Deleting is rare and destructive — it lives in the opened panel instead
-    // of as a small × right next to the tap target that opens the deck.
     const tools = document.createElement('div');
     tools.className = 'topic-tools';
     const deleteButton = document.createElement('button');
     deleteButton.type = 'button';
-    deleteButton.className = 'link-btn link-btn-danger';
-    deleteButton.textContent = topic.decks.length > 1 ? 'Thema löschen' : 'Deck löschen';
+    deleteButton.className = 'link-btn';
+    deleteButton.append(
+        icon('trash', 18),
+        topic.decks.length > 1 ? 'Thema löschen' : 'Deck löschen'
+    );
     deleteButton.addEventListener('click', () => deleteSavedTopic(topic));
     tools.append(deleteButton);
     catsContainer.append(tools);
@@ -2774,11 +2824,11 @@ function initializeQuiz(loadedCards) {
     lastSessionRecord = null;
 
     // Remember the starting Lernstand so the completion screen can show the gain
-    sessionStartLernstand = computeDeckKnowledge(activeDecks.filter((d) => savedDecks[d])).percent;
+    rememberRoundStart();
 
     // Show the app content
     dismissToasts();
-    document.querySelector('#file-input-container').style.display = 'none';
+    document.querySelector('#file-input-container').hidden = true;
     appContent.classList.remove('hidden');
 
     // First session with keyboard and mouse: point at the shortcuts once — not
@@ -2822,9 +2872,15 @@ function orderCardsForReview() {
     sessionNoteEl.hidden = true;
     if (dueCount + newCount < cards.length) {
         const laterCount = cards.length - dueCount - newCount;
-        sessionNoteEl.textContent = `📅 ${dueCount} fällig · ${newCount} neu · ${laterCount} erst später fällig (kommen zuletzt)`;
+        sessionNoteEl.textContent = `${dueCount} fällig, ${newCount} neu. ${laterCount} sind erst später fällig und kommen zuletzt.`;
         sessionNoteEl.hidden = false;
     }
+}
+
+/** Where this round started, for "vorher 64 %" and "12 mehr als vor der Runde". */
+function rememberRoundStart() {
+    sessionStartLernstand = computeDeckKnowledge(activeDecks.filter((d) => savedDecks[d])).percent;
+    sessionStartSitting = countLevels(cards.map((c) => getCardKey(c))).levels[3];
 }
 
 /**
@@ -2854,6 +2910,7 @@ function shuffleArray(array) {
  */
 function showCurrentCard() {
     if (currentCardIndex >= cards.length) {
+        flipCard.classList.remove('fly-away');
         showFeedback();
         return;
     }
@@ -2877,26 +2934,14 @@ function showCurrentCard() {
     identifyState = null;
     const card = cards[currentCardIndex];
 
-    // Check if we're currently showing the back side
-    const isShowingBack = flipCard.classList.contains('flipped');
-
-    if (isShowingBack) {
-        // Reset to front side and animate fly-in from bottom
-        flipCard.classList.remove('flipped');
-
-        // Update card content immediately (while transitioning to front)
-        updateCardContent(card);
-
-        // Start fly-in animation from bottom
-        flipCard.classList.add('fly-in-bottom');
-
-        // Clean up animation class after animation completes
-        setTimeout(() => {
-            flipCard.classList.remove('fly-in-bottom');
-        }, 600);
-    } else {
-        // Normal case: just update content (first card or already on front)
-        updateCardContent(card);
+    // Only a card that was turned makes room for the next one; the first card
+    // and an undo from the results are simply there.
+    const wasTurned = flipCard.classList.contains('flipped');
+    flipCard.classList.remove('flipped', 'fly-away');
+    updateCardContent(card);
+    if (wasTurned) {
+        flipCard.classList.add('next-up');
+        setTimeout(() => flipCard.classList.remove('next-up'), 260);
     }
 }
 
@@ -3008,14 +3053,13 @@ function buildPairGroup(rows) {
     const group = document.createElement('div');
     group.className = 'matching-paired-group';
 
-    const appendRuns = (getKey, getText, column) => {
+    const appendRuns = (getKey, getText, column, side) => {
         let runStart = 0;
         for (let i = 1; i <= rows.length; i++) {
             if (i < rows.length && getKey(rows[i]) === getKey(rows[runStart])) continue;
             const span = i - runStart;
             const el = document.createElement('div');
-            el.className = 'matching-item paired';
-            if (span > 1) el.classList.add('matching-paired-group-span');
+            el.className = `matching-item paired match-${side}`;
             el.textContent = getText(rows[runStart]);
             el.style.gridColumn = column;
             el.style.gridRow = `${runStart + 1} / span ${span}`;
@@ -3026,12 +3070,14 @@ function buildPairGroup(rows) {
     appendRuns(
         ([l]) => l,
         ([l]) => leftItemEls[l].textContent,
-        '1'
+        '1',
+        'left'
     );
     appendRuns(
         ([, r]) => r,
         ([, r]) => shuffledRightItems[r].text,
-        '3'
+        '3',
+        'right'
     );
 
     for (const [rowIdx, [l, r]] of rows.entries()) {
@@ -3042,6 +3088,10 @@ function buildPairGroup(rows) {
             'aria-label',
             `Verknüpfung trennen: ${leftItemEls[l].textContent} – ${shuffledRightItems[r].text}`
         );
+        const knot = document.createElement('span');
+        knot.className = 'matching-knot';
+        knot.append(globalThis.symbols.icon('cross', 13, 3.4));
+        unlinkBtn.append(knot);
         unlinkBtn.style.gridColumn = '2';
         unlinkBtn.style.gridRow = String(rowIdx + 1);
         unlinkBtn.addEventListener('click', () => unlinkPair(l, r));
@@ -3060,8 +3110,9 @@ function renderMatchingPairs() {
     matchingUnpairedRightCol.innerHTML = '';
 
     // Populate unpaired left column
-    for (const lIdx of unpairedLeftOrder) {
+    for (const [i, lIdx] of unpairedLeftOrder.entries()) {
         const el = leftItemEls[lIdx];
+        el.dataset.key = String(i + 1);
         el.className = 'matching-item';
         if (lIdx === selectedLeftIndex) el.classList.add('selected');
         el.setAttribute('aria-pressed', String(lIdx === selectedLeftIndex));
@@ -3069,8 +3120,9 @@ function renderMatchingPairs() {
     }
 
     // Populate unpaired right column (a column with reusable items keeps its tiles)
-    for (const rIdx of unpairedRightOrder) {
+    for (const [i, rIdx] of unpairedRightOrder.entries()) {
         const el = rightItemEls[rIdx];
+        el.dataset.key = String(i + 1);
         el.className = 'matching-item';
         if (rIdx === selectedRightIndex) el.classList.add('selected');
         el.setAttribute('aria-pressed', String(rIdx === selectedRightIndex));
@@ -3124,12 +3176,42 @@ function renderMatchingPairs() {
         matchingUnpairedSection.classList.toggle('hidden', !canPairMore);
     }
 
-    if (matchingProgressEl) {
-        matchingProgressEl.textContent =
-            matchingPairs.length === 0
-                ? 'Tippe zwei passende Begriffe nacheinander an oder ziehe sie aufeinander.'
-                : `${matchingPairs.length} von ${matchingRequiredCount} Zuordnungen`;
+    if (matchingProgressEl) matchingProgressEl.textContent = matchingPrompt();
+}
+
+/**
+ * The line below the tiles: what to do next, or how far it is.
+ * @returns {string}
+ */
+function matchingPrompt() {
+    if (selectedLeftIndex !== null) {
+        return `Was passt zu „${leftItemEls[selectedLeftIndex].textContent}“?`;
     }
+    if (selectedRightIndex !== null) {
+        return `Wozu passt „${shuffledRightItems[selectedRightIndex].text}“?`;
+    }
+    return matchingPairs.length === 0
+        ? 'Tippe zwei passende Begriffe nacheinander an oder ziehe sie aufeinander.'
+        : `${matchingPairs.length} von ${matchingRequiredCount} Zuordnungen`;
+}
+
+/**
+ * Number keys on a matching card: first the left tile, then its partner.
+ * @param {number} digit - 1-based, as shown on the tiles
+ * @returns {boolean} whether the key meant a tile
+ */
+function handleMatchingDigit(digit) {
+    if (matchingUnpairedSection.classList.contains('hidden')) return false;
+    if (selectedLeftIndex === null) {
+        const left = unpairedLeftOrder[digit - 1];
+        if (left === undefined) return false;
+        handleMatchingLeftClick(left);
+    } else {
+        const right = unpairedRightOrder[digit - 1];
+        if (right === undefined) return false;
+        handleMatchingRightClick(right);
+    }
+    return true;
 }
 
 function createPair(leftIndex, shuffledRightIndex) {
@@ -3515,7 +3597,10 @@ function renderIdentifyChoices(choices, kind) {
     identifyChoicesEl.innerHTML = '';
     identifyChoicesEl.classList.remove('hidden');
     identifyChoicesEl.classList.toggle('identify-choices-media', kind === 'media');
-    identifyChoicesEl.classList.toggle('identify-choices-label', kind === 'label');
+    identifyChoicesEl.classList.toggle(
+        'choices-long',
+        kind === 'label' && choices.some((c) => c.text.length > 18)
+    );
     for (const [i, choice] of choices.entries()) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -3533,6 +3618,11 @@ function renderIdentifyChoices(choices, kind) {
         } else {
             btn.textContent = choice.text;
         }
+        const key = document.createElement('kbd');
+        key.className = 'key';
+        key.setAttribute('aria-hidden', 'true');
+        key.textContent = String(i + 1);
+        btn.append(key);
         btn.addEventListener('click', () => selectIdentifyChoice(i));
         identifyChoicesEl.append(btn);
     }
@@ -3655,10 +3745,13 @@ function evaluateIdentifyCard(card) {
         img.src = card.media;
         identifyResultContainer.append(img);
     }
+    const label = document.createElement('span');
+    label.className = 'answer-label';
+    label.textContent = 'Richtig ist';
     const nameEl = document.createElement('div');
     nameEl.className = 'identify-reveal-name';
     nameEl.textContent = name;
-    identifyResultContainer.append(nameEl);
+    identifyResultContainer.append(label, nameEl);
     identifyResultContainer.classList.remove('hidden');
 
     if (!st || st.mode === 'recall' || st.mode === 'recallPart') {
@@ -3679,13 +3772,14 @@ function evaluateIdentifyCard(card) {
                 : acceptedAnswers(card, cfg);
         const ok = userAnswer.length > 0 && accepted.has(normalizeAnswer(userAnswer));
         if (ok) {
+            setAnswerVerdict(3, 'Richtig');
             markAnswer(true);
             recallRating.classList.add('hidden');
-            nextCardBtn.style.display = 'inline-block';
+            nextCardBtn.hidden = false;
         } else {
             updateRatingIntervals(card);
             recallRating.classList.remove('hidden');
-            nextCardBtn.style.display = 'none';
+            nextCardBtn.hidden = true;
         }
         return;
     }
@@ -3701,19 +3795,15 @@ function evaluateIdentifyCard(card) {
     const picked = sel >= 0 ? choices[sel] : null;
     const correct = !!(picked && picked.isCorrect);
 
-    const status = document.createElement('div');
-    status.className = `identify-reveal-status ${correct ? 'correct' : 'incorrect'}`;
-    if (correct) {
-        status.textContent = '✓ Richtig';
-    } else if (picked) {
-        status.textContent = `✗ Deine Auswahl: ${canonicalLabel(picked.card, cfg)}`;
-    } else {
-        status.textContent = '✗ Keine Auswahl';
+    setScoreVerdict(correct ? 1 : 0);
+    if (picked && !correct) {
+        document.querySelector('#user-answer-label').textContent = 'Deine Wahl';
+        userAnswerDisplay.textContent = canonicalLabel(picked.card, cfg);
+        userAnswerContainer.classList.remove('hidden');
     }
-    identifyResultContainer.append(status);
 
     markAnswer(correct ? 1 : 0);
-    nextCardBtn.style.display = 'inline-block';
+    nextCardBtn.hidden = false;
 }
 
 /**
@@ -3896,6 +3986,7 @@ function updateCardContent(card) {
 
         // Build matching UI skeleton
         matchingContainer.innerHTML = '';
+        setMatchingColumns(matchingContainer, uniqueLeftValues, uniqueRightValues);
 
         // For multi-card mode: say which column's tiles stay for re-use, so a
         // term that doesn't disappear after pairing isn't mistaken for a bug.
@@ -3922,10 +4013,10 @@ function updateCardContent(card) {
         colHeaders.className = 'matching-col-headers';
         const leftHeader = document.createElement('div');
         leftHeader.className = 'matching-col-header';
-        leftHeader.textContent = 'Begriffe';
+        leftHeader.textContent = 'Begriff';
         const rightHeader = document.createElement('div');
         rightHeader.className = 'matching-col-header';
-        rightHeader.textContent = 'Zuordnung';
+        rightHeader.textContent = 'Passt zu';
         colHeaders.append(leftHeader, rightHeader);
         matchingUnpairedSection.append(colHeaders);
 
@@ -4006,6 +4097,10 @@ function updateCardContent(card) {
 
         // Clear previous options
         optionsContainer.innerHTML = '';
+        const longest = longestText(card.options);
+        const inPairs = card.options.length >= 4;
+        optionsContainer.classList.toggle('options-short', inPairs && longest <= 10);
+        optionsContainer.classList.toggle('options-medium', inPairs && longest <= 32);
 
         // Create a copy of options array for shuffling
         const shuffledOptions = [...card.options];
@@ -4040,14 +4135,17 @@ function updateCardContent(card) {
             // The number is only a keyboard shortcut hint; as a separate badge
             // it can't be misread as part of a numeric answer ("1. 2"), and
             // touch-only devices hide it.
-            const keyHint = document.createElement('span');
-            keyHint.className = 'option-key';
+            const tick = document.createElement('span');
+            tick.className = 'option-tick';
+            tick.append(globalThis.symbols.icon('check', 14, 4));
+            const keyHint = document.createElement('kbd');
+            keyHint.className = 'key';
             keyHint.setAttribute('aria-hidden', 'true');
             keyHint.textContent = String(index + 1);
             const optionText = document.createElement('span');
             optionText.className = 'option-text';
             optionText.textContent = option;
-            label.append(keyHint, optionText);
+            label.append(tick, optionText, keyHint);
 
             optionItem.append(checkbox);
             optionItem.append(label);
@@ -4115,12 +4213,12 @@ function updateCardContent(card) {
 
         // Set answer text for standard card
         answerText.textContent = card.answer;
+        answerText.classList.toggle('answer-long', String(card.answer).length > 130);
         standardAnswerContainer.classList.remove('hidden');
     }
 
     // Reset containers
     userAnswerContainer.classList.add('hidden');
-    selectedOptionsContainer.classList.add('hidden');
     optionsContainerBack.classList.add('hidden');
     textExplanationContainer.classList.add('hidden');
     matchingResultContainer.classList.add('hidden');
@@ -4139,6 +4237,7 @@ function updateCardContent(card) {
     mcExplanationsToggle.hidden = true;
     toggleMcExplanations(false);
     setAnswerVerdict(null);
+    document.querySelector('#user-answer-label').textContent = 'Du hast geschrieben';
     calibrationCueEl.hidden = true;
     recallRating.classList.remove('decided');
     for (const b of recallRating.querySelectorAll('.recall-rating-btn')) {
@@ -4147,7 +4246,7 @@ function updateCardContent(card) {
 
     // Reset buttons + calibration UI for the fresh card
     recallRating.classList.add('hidden');
-    nextCardBtn.style.display = 'none';
+    nextCardBtn.hidden = true;
 
     // Pre-answer confidence prompt: shown on the front only in self-assessment
     // mode, and skipped for already-mastered cards (adaptive — no point asking
@@ -4160,11 +4259,6 @@ function updateCardContent(card) {
     }
 
     // Tabindex management: prevent tabbing into back-side buttons when front is shown
-    for (const b of recallRating.querySelectorAll('.recall-rating-btn')) {
-        b.setAttribute('tabindex', '-1');
-    }
-    nextCardBtn.setAttribute('tabindex', '-1');
-    showAnswerBtn.setAttribute('tabindex', '0');
 
     // Focus management: auto-focus the appropriate element once the card is in
     afterCardSettles(() => {
@@ -4191,32 +4285,130 @@ function updateCardContent(card) {
 }
 
 /**
- * Show a multiple-choice option's explanation inline, under the option. (It was
- * a hover/focus tooltip behind a 24px "i" — unreliable on touch screens.)
- * @param {HTMLElement} optionItem - The option element
- * @param {number} index - The option index
- * @param {object} card - The card object
+ * Long statements get the wider column. Pairs and loose tiles share the
+ * columns, so a pair sits exactly where its tiles came from.
+ * @param {HTMLElement} container
+ * @param {unknown[]} lefts
+ * @param {unknown[]} rights
  */
-function addExplanationToOption(optionItem, index, card) {
-    const explanation = card.explanations && card.explanations[String(index)];
-    if (!explanation) return;
-    const box = document.createElement('div');
-    box.className = 'option-explanation';
-    box.textContent = explanation;
-    optionItem.append(box);
+function setMatchingColumns(container, lefts, rights) {
+    const left = longestText(lefts);
+    const right = longestText(rights);
+    container.classList.toggle('long-right', right > 24 && right > left * 1.5);
+    container.classList.toggle('long-left', left > 24 && left > right * 1.5);
 }
 
 /**
- * Tag a revealed MC option with its outcome in words, so the colour coding
- * isn't the only signal.
- * @param {HTMLElement} optionItem
- * @param {string} text
+ * @param {unknown[]} texts
+ * @returns {number} length of the longest one
  */
-function addOptionStatus(optionItem, text) {
-    const tag = document.createElement('span');
-    tag.className = 'option-status';
-    tag.textContent = text;
-    optionItem.querySelector('label')?.after(tag);
+function longestText(texts) {
+    return Math.max(0, ...texts.map((t) => String(t).length));
+}
+
+/**
+ * The status beside an option already says right or wrong, so a leading
+ * "Falsch:" or "Richtig:" of the deck's text is left out.
+ * @param {unknown} text
+ * @returns {string}
+ */
+function plainExplanation(text) {
+    const plain = String(text).replace(/^(?:richtig|falsch)\s*[:–-]\s*/i, '');
+    return plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+
+/**
+ * The options again, each with its result. With one right answer it is "deine
+ * Wahl" or "richtig"; with several, each one is found, missed or too much.
+ * @param {object} card
+ * @param {Array<{index: number, text: string}>} shown - options in the order of the front
+ */
+function renderChoiceResult(card, shown) {
+    const { icon, levelMark } = globalThis.symbols;
+    const several = card.correct.length > 1;
+    optionsContainerBack.replaceChildren();
+    const wrongPicks = [];
+    const missed = [];
+
+    for (const { index, text } of shown) {
+        const isRight = card.correct.includes(index);
+        const isPicked = selectedOptionIndices.includes(index);
+        const row = document.createElement('div');
+        row.dataset.index = String(index);
+        let mark = document.createElement('span');
+        let status = '';
+        let kind = 'mc-neutral';
+        if (isPicked && isRight) {
+            kind = 'mc-correct-selected';
+            status = several ? 'gefunden' : 'deine Wahl';
+            mark = levelMark(3, 24, 'check');
+        } else if (isPicked) {
+            kind = 'mc-incorrect-selected';
+            status = several ? 'passt nicht' : 'deine Wahl';
+            mark = levelMark(0, 24, 'cross');
+            wrongPicks.push({ index, text });
+        } else if (isRight && several) {
+            kind = 'mc-missed';
+            status = 'hat gefehlt';
+            mark.className = 'missed-mark';
+            mark.append(icon('check', 14, 3.6));
+            missed.push({ index, text });
+        } else if (isRight) {
+            kind = 'mc-solution';
+            status = 'richtig';
+            mark = levelMark(3, 24, 'check');
+            missed.push({ index, text });
+        }
+        row.className = `option-item ${kind}`;
+
+        const textEl = document.createElement('span');
+        textEl.className = 'option-text';
+        textEl.textContent = text;
+        const statusEl = document.createElement('span');
+        statusEl.className = 'option-status';
+        statusEl.textContent = status;
+        row.append(mark, textEl, statusEl);
+
+        const explanation = card.explanations?.[String(index)];
+        if (explanation) {
+            const box = document.createElement('div');
+            box.className = 'option-explanation';
+            box.textContent = plainExplanation(explanation);
+            row.append(box);
+        }
+        optionsContainerBack.append(row);
+    }
+
+    if (card.explanation) {
+        const box = document.createElement('div');
+        box.className = 'option-explanation mc-card-explanation';
+        box.textContent = plainExplanation(card.explanation);
+        optionsContainerBack.append(box);
+    }
+
+    mcExplanationsToggle.hidden = !optionsContainerBack.querySelector('.option-explanation');
+    mcExplanationsToggle.dataset.label = explanationQuestion(card, several, wrongPicks, missed);
+    toggleMcExplanations(false);
+    optionsContainerBack.classList.remove('hidden');
+}
+
+/**
+ * What the folded explanations answer: the one thing that went wrong.
+ * @param {object} card
+ * @param {boolean} several - more than one option is right
+ * @param {Array<{index: number, text: string}>} wrongPicks
+ * @param {Array<{index: number, text: string}>} missed
+ * @returns {string}
+ */
+function explanationQuestion(card, several, wrongPicks, missed) {
+    const about = (option) =>
+        option.text.length <= 30 && Boolean(card.explanations?.[String(option.index)]);
+    if (wrongPicks.length === 1 && about(wrongPicks[0]))
+        return `Warum nicht ${wrongPicks[0].text}?`;
+    if (wrongPicks.length === 0 && missed.length === 1 && about(missed[0])) {
+        return several ? `Warum auch ${missed[0].text}?` : `Warum ${missed[0].text}?`;
+    }
+    return 'Erklärungen';
 }
 
 /**
@@ -4230,8 +4422,8 @@ function toggleTextExplanation(open) {
 }
 
 /**
- * Show/hide the per-option explanations of a revealed multiple-choice card.
- * @param {boolean} [open] - force a state; toggles when omitted
+ * Fold or unfold the per-option explanations on the back of a card.
+ * @param {boolean} [open] target state; toggles when omitted
  */
 function toggleMcExplanations(open) {
     const next =
@@ -4242,33 +4434,42 @@ function toggleMcExplanations(open) {
     mcExplanationsToggle.setAttribute('aria-expanded', String(next));
     mcExplanationsToggle.querySelector('.explanation-label').textContent = next
         ? 'Erklärungen ausblenden'
-        : 'Erklärungen anzeigen';
+        : mcExplanationsToggle.dataset.label || 'Erklärungen';
 }
 
 /**
- * One-line outcome under the question on the answer side, so the result reads
- * at a glance instead of only through colour. `null` hides it.
- * @param {'correct'|'partial'|'incorrect'|null} kind
+ * The outcome in words, with its sign. Wrong is "Noch nicht richtig" in a soft
+ * coral: the card simply comes again.
+ * @param {0|1|3|null} level - null clears it
  * @param {string} [text]
+ * @param {string} [detail] - e.g. "2 von 3 gefunden"
  */
-function setAnswerVerdict(kind, text = '') {
-    answerVerdictEl.className = kind
-        ? `answer-verdict answer-verdict-${kind}`
-        : 'answer-verdict hidden';
-    answerVerdictEl.textContent = kind ? text : '';
+function setAnswerVerdict(level, text = '', detail = '') {
+    answerVerdictEl.replaceChildren();
+    answerVerdictEl.classList.toggle('hidden', level === null);
+    if (level === null) return;
+    const word = document.createElement('strong');
+    word.textContent = text;
+    answerVerdictEl.append(
+        globalThis.symbols.levelMark(level, 30, ['cross', 'wave', 'check', 'check'][level]),
+        word
+    );
+    if (detail) {
+        const more = document.createElement('span');
+        more.className = 'answer-verdict-detail';
+        more.textContent = detail;
+        answerVerdictEl.append(more);
+    }
 }
 
 /**
- * Verdict for an auto-graded score (MC, matching).
- * @param {number} score - 0..1
- * @param {string} [partialDetail] - e.g. "2 von 3 Zuordnungen"
+ * @param {number} score - 0–1
+ * @param {string} [detail]
  */
-function setScoreVerdict(score, partialDetail) {
-    if (score >= 0.999) setAnswerVerdict('correct', '✓ Richtig');
-    else if (score > 0) {
-        const detail = partialDetail || `${Math.round(score * 100)} %`;
-        setAnswerVerdict('partial', `Teilweise richtig · ${detail}`);
-    } else setAnswerVerdict('incorrect', '✗ Falsch');
+function setScoreVerdict(score, detail) {
+    if (score >= 0.999) setAnswerVerdict(3, 'Richtig', detail);
+    else if (score > 0) setAnswerVerdict(1, 'Teilweise richtig', detail);
+    else setAnswerVerdict(0, 'Noch nicht richtig');
 }
 
 /**
@@ -4284,16 +4485,15 @@ function formatWait(minutes) {
 }
 
 /**
- * Show under each self-rating button when the card would come back, so the
- * choice between "Gut" and "Einfach" has a visible consequence.
+ * When the card would come back, per self-rating: in the tooltip, the buttons
+ * themselves stay short.
  * @param {object} card
  */
 function updateRatingIntervals(card) {
     const step = spacedRepetitionData[getCardKey(card)]?.step ?? 0;
     for (const btn of recallRating.querySelectorAll('.recall-rating-btn')) {
-        const out = btn.querySelector('.rating-interval');
-        if (out)
-            out.textContent = formatWait(projectSR(step, Number(btn.dataset.score)).waitMinutes);
+        const { waitMinutes } = projectSR(step, Number(btn.dataset.score));
+        btn.title = `Kommt in ${formatWait(waitMinutes)} wieder`;
     }
 }
 
@@ -4304,6 +4504,8 @@ function showAnswer() {
     // Idempotent: a double tap (or Enter + click) must not grade twice.
     if (flipCard.classList.contains('flipped')) return;
     flipCard.classList.add('flipped');
+    // The next key is a rating, not one more letter (and phones drop the keyboard).
+    userAnswerInput.blur();
     // Enable "Zurück" so the user can flip back to the question even before grading.
     undoBtn.disabled = false;
 
@@ -4317,176 +4519,25 @@ function showAnswer() {
         evaluateIdentifyCard(card);
     } else if (isMatching) {
         // Evaluate matching pairs
-        let correctPairCount = 0;
-        matchingResultContainer.innerHTML = '';
+        const { found, score } = renderMatchingResult(card);
+        setScoreVerdict(score, `${found} von ${matchingRequiredCount} richtig`);
+        markAnswer(score);
+        nextCardBtn.hidden = false;
+    } else if (isMultipleChoice) {
+        const shown = [...optionsContainer.querySelectorAll('.option-item')].map((item) => ({
+            index: Number.parseInt(item.dataset.index),
+            text: item.querySelector('.option-text').textContent,
+        }));
+        renderChoiceResult(card, shown);
 
-        for (const [i, el] of leftItemEls.entries()) {
-            const leftValue = el.textContent;
-            const requiredRights = [
-                ...new Set(card.pairs.filter((p) => p.left === leftValue).map((p) => p.right)),
-            ];
-
-            // Collect all right values the user paired to this left item
-            const userRights = [];
-            for (const [l, r] of matchingPairs) {
-                if (l === i) userRights.push(shuffledRightItems[r].text);
-            }
-
-            if (userRights.length === 0) {
-                // No pairing made — one incorrect row
-                const row = document.createElement('div');
-                row.className = 'matching-result-pair incorrect';
-                const icon = document.createElement('span');
-                icon.className = 'matching-result-icon';
-                icon.textContent = '✗';
-                const textEl = document.createElement('span');
-                textEl.className = 'matching-result-text';
-                textEl.textContent = `${leftValue} ↔ `;
-                const pairedSpan = document.createElement('span');
-                pairedSpan.textContent = '(nicht zugeordnet)';
-                textEl.append(pairedSpan);
-                row.append(icon, textEl);
-                const correction = document.createElement('div');
-                correction.className = 'matching-correction';
-                correction.textContent = `Richtig: ${requiredRights.join(', ')}`;
-                row.append(correction);
-                matchingResultContainer.append(row);
-            } else {
-                // One row per user pairing
-                for (const rightValue of userRights) {
-                    const isCorrect = card.pairs.some(
-                        (p) => p.left === leftValue && p.right === rightValue
-                    );
-                    if (isCorrect) correctPairCount++;
-                    const row = document.createElement('div');
-                    row.className = `matching-result-pair ${isCorrect ? 'correct' : 'incorrect'}`;
-                    const icon = document.createElement('span');
-                    icon.className = 'matching-result-icon';
-                    icon.textContent = isCorrect ? '✓' : '✗';
-                    const textEl = document.createElement('span');
-                    textEl.className = 'matching-result-text';
-                    textEl.textContent = `${leftValue} ↔ `;
-                    const pairedSpan = document.createElement('span');
-                    pairedSpan.textContent = rightValue;
-                    textEl.append(pairedSpan);
-                    row.append(icon, textEl);
-                    if (!isCorrect) {
-                        const correction = document.createElement('div');
-                        correction.className = 'matching-correction';
-                        correction.textContent = `Richtig: ${requiredRights.join(', ')}`;
-                        row.append(correction);
-                    }
-                    matchingResultContainer.append(row);
-                }
-
-                // For multi-pairing left items, also show any missed required pairings
-                if (requiredRights.length > 1) {
-                    for (const reqRight of requiredRights) {
-                        if (!userRights.includes(reqRight)) {
-                            const row = document.createElement('div');
-                            row.className = 'matching-result-pair incorrect';
-                            const icon = document.createElement('span');
-                            icon.className = 'matching-result-icon';
-                            icon.textContent = '✗';
-                            const textEl = document.createElement('span');
-                            textEl.className = 'matching-result-text';
-                            textEl.textContent = `${leftValue} ↔ `;
-                            const pairedSpan = document.createElement('span');
-                            pairedSpan.textContent = `(fehlt: ${reqRight})`;
-                            textEl.append(pairedSpan);
-                            row.append(icon, textEl);
-                            matchingResultContainer.append(row);
-                        }
-                    }
-                }
-            }
-        }
-
-        matchingResultContainer.classList.remove('hidden');
-
-        // Correct pairs out of the required ones — or out of the pairs made,
-        // when there are more: where both columns are reusable, linking every
-        // term to every assignment used to score 100 % (the live quiz scores
-        // the same way).
-        const wrongPairCount = matchingPairs.length - correctPairCount;
-        const score =
-            matchingRequiredCount > 0
-                ? correctPairCount / Math.max(matchingRequiredCount, matchingPairs.length)
-                : 0;
-        const wrongNote = wrongPairCount > 0 ? `, ${wrongPairCount} falsch` : '';
+        const found = card.correct.filter((index) => selectedOptionIndices.includes(index)).length;
+        const score = scoreMultipleChoice(card.correct, selectedOptionIndices);
         setScoreVerdict(
             score,
-            `${correctPairCount} von ${matchingRequiredCount} Zuordnungen${wrongNote}`
+            card.correct.length > 1 ? `${found} von ${card.correct.length} gefunden` : ''
         );
         markAnswer(score);
-
-        nextCardBtn.style.display = 'inline-block';
-    } else if (isMultipleChoice) {
-        // For multiple choice questions
-        // Clone options to back side for color-coded feedback
-        optionsContainerBack.innerHTML = optionsContainer.innerHTML;
-
-        // Apply color coding to back side option items
-        const backOptionItems = optionsContainerBack.querySelectorAll('.option-item');
-        for (const optionItem of backOptionItems) {
-            const originalIndex = Number.parseInt(optionItem.dataset.index);
-            const isCorrectOption = card.correct.includes(originalIndex);
-            const wasSelected = selectedOptionIndices.includes(originalIndex);
-
-            // Disable further interaction
-            const checkbox = optionItem.querySelector('.option-checkbox');
-            checkbox.disabled = true;
-            optionItem.style.pointerEvents = 'none';
-
-            // Remove previous selection styling
-            optionItem.classList.remove('selected');
-
-            // Apply color coding based on correctness
-            if (wasSelected && isCorrectOption) {
-                // Correctly selected
-                optionItem.classList.add('mc-correct-selected');
-                addOptionStatus(optionItem, '✓ richtig');
-            } else if (wasSelected && !isCorrectOption) {
-                // Incorrectly selected (should not have been ticked)
-                optionItem.classList.add('mc-incorrect-selected');
-                addOptionStatus(optionItem, '✗ falsch gewählt');
-                addExplanationToOption(optionItem, originalIndex, card);
-            } else if (!wasSelected && isCorrectOption) {
-                // Should have been selected but wasn't
-                optionItem.classList.add('mc-missed');
-                addOptionStatus(optionItem, '! fehlte');
-                addExplanationToOption(optionItem, originalIndex, card);
-            } else {
-                // Correctly not selected
-                optionItem.classList.add('mc-neutral');
-            }
-        }
-
-        // A card-level explanation (e.g. the verdict on an example system)
-        // closes the option list, behind the same opt-in toggle.
-        if (card.explanation) {
-            const cardExplanation = document.createElement('div');
-            cardExplanation.className = 'option-explanation mc-card-explanation';
-            cardExplanation.textContent = card.explanation;
-            optionsContainerBack.append(cardExplanation);
-        }
-
-        // Show back options container and hide other answer displays
-        optionsContainerBack.classList.remove('hidden');
-        selectedOptionsContainer.classList.add('hidden');
-        const explanationCount =
-            optionsContainerBack.querySelectorAll('.option-explanation').length;
-        mcExplanationsToggle.hidden = explanationCount === 0;
-
-        // Auto-score with a set-based (Jaccard) overlap of correct vs. selected
-        // options — far more discriminating than the old per-option scheme, where
-        // a near-miss on a many-distractor question still cleared the pass mark.
-        const mcScore = scoreMultipleChoice(card.correct, selectedOptionIndices);
-        setScoreVerdict(mcScore);
-        markAnswer(mcScore);
-
-        // Multiple choice is auto-scored — no self-rating, just advance.
-        nextCardBtn.style.display = 'inline-block';
+        nextCardBtn.hidden = false;
     } else {
         // Handle standard text answer display
         const userAnswer = userAnswerInput.value.trim();
@@ -4516,10 +4567,10 @@ function showAnswer() {
             if (normalizeAnswer(userAnswer) === normalizeAnswer(card.answer)) {
                 userAnswerContainer.classList.add('hidden');
             }
-            setAnswerVerdict('correct', '✓ Richtig');
+            setAnswerVerdict(3, 'Richtig');
             markAnswer(true);
             recallRating.classList.add('hidden');
-            nextCardBtn.style.display = 'inline-block';
+            nextCardBtn.hidden = false;
         } else {
             // Otherwise let the student grade their own recall (4-level scale),
             // which feeds the spaced-repetition ladder a finer signal than yes/no.
@@ -4527,17 +4578,9 @@ function showAnswer() {
             if (userAnswer) renderAnswerWithHits(card.answer, userAnswer);
             updateRatingIntervals(card);
             recallRating.classList.remove('hidden');
-            nextCardBtn.style.display = 'none';
+            nextCardBtn.hidden = true;
         }
     }
-
-    // Tabindex: hide front-side from tab, expose back-side
-    showAnswerBtn.setAttribute('tabindex', '-1');
-    userAnswerInput.setAttribute('tabindex', '-1');
-    for (const b of recallRating.querySelectorAll('.recall-rating-btn')) {
-        b.setAttribute('tabindex', '0');
-    }
-    nextCardBtn.setAttribute('tabindex', '0');
 
     // The shortcuts pay off here (Enter, 1–4), so this is where they're pointed
     // at — after the turn, and not on a card that's being celebrated.
@@ -4547,12 +4590,101 @@ function showAnswer() {
 
     // Focus the first actionable control after flip animation
     setTimeout(() => {
-        if (nextCardBtn.style.display !== 'none') {
+        if (!nextCardBtn.hidden) {
             nextCardBtn.focus({ preventScroll: true });
         } else if (!recallRating.classList.contains('hidden')) {
             recallRating.querySelector('.recall-rating-btn')?.focus({ preventScroll: true });
         }
     }, 400);
+}
+
+/**
+ * Every term with its right partner, on the same columns as the tiles before.
+ * Green: found. Coral: another partner was chosen, named below. Dashed green:
+ * this pair was missing.
+ * @param {object} card
+ * @returns {{found: number, score: number}} right pairs and the share (0–1)
+ */
+function renderMatchingResult(card) {
+    matchingResultContainer.replaceChildren();
+    for (const name of ['long-right', 'long-left']) {
+        matchingResultContainer.classList.toggle(name, matchingContainer.classList.contains(name));
+    }
+    let found = 0;
+
+    for (const [i, el] of leftItemEls.entries()) {
+        const left = el.textContent;
+        const wanted = [
+            ...new Set(card.pairs.filter((p) => p.left === left).map((p) => p.right)),
+        ].map(String);
+        const chosen = matchingPairs
+            .filter(([l]) => l === i)
+            .map(([, r]) => String(shuffledRightItems[r].text));
+        const wrong = chosen.filter((right) => !wanted.includes(right));
+
+        for (const right of wanted) {
+            if (chosen.includes(right)) {
+                found++;
+                addMatchingResult('correct', left, right);
+            } else if (wrong.length > 0) {
+                const instead = wrong.shift();
+                addMatchingResult(
+                    'incorrect',
+                    left,
+                    right,
+                    instead.length <= 24 ? `nicht ${instead}` : 'anders zugeordnet'
+                );
+            } else {
+                addMatchingResult('missed', left, right, 'hat gefehlt');
+            }
+        }
+        for (const right of wrong) addMatchingResult('incorrect', left, right, 'passt nicht');
+    }
+
+    matchingResultContainer.classList.remove('hidden');
+    const score =
+        matchingRequiredCount > 0
+            ? found / Math.max(matchingRequiredCount, matchingPairs.length)
+            : 0;
+    return { found, score };
+}
+
+/**
+ * @param {'correct'|'incorrect'|'missed'} kind
+ * @param {string} left
+ * @param {string} right
+ * @param {string} [note] - small line below the partner
+ */
+function addMatchingResult(kind, left, right, note = '') {
+    const { icon, levelMark } = globalThis.symbols;
+    const row = document.createElement('div');
+    row.className = `matching-result-pair ${kind}`;
+
+    const leftTile = document.createElement('div');
+    leftTile.className = 'match-tile match-left';
+    leftTile.textContent = left;
+
+    const joint = document.createElement('div');
+    joint.className = 'match-joint';
+    if (kind === 'missed') {
+        const mark = document.createElement('span');
+        mark.className = 'missed-mark';
+        mark.append(icon('check', 14, 3.6));
+        joint.append(mark);
+    } else {
+        joint.append(kind === 'correct' ? levelMark(3, 28, 'check') : levelMark(0, 28, 'cross'));
+    }
+
+    const rightTile = document.createElement('div');
+    rightTile.className = 'match-tile match-right';
+    rightTile.textContent = right;
+    if (note) {
+        const small = document.createElement('small');
+        small.textContent = note;
+        rightTile.append(small);
+    }
+    row.append(leftTile, joint, rightTile);
+    matchingResultContainer.append(row);
 }
 
 /**
@@ -4816,34 +4948,12 @@ function markAnswer(scoreOrBool, { fromRating = false } = {}) {
     confidencePrompt.classList.add('hidden');
     if (!fromRating) {
         recallRating.classList.add('hidden');
-        nextCardBtn.style.display = 'inline-block';
+        nextCardBtn.hidden = false;
     }
 
     // If this was a multiple choice question, highlight correct/incorrect options
-    if (Array.isArray(card.options) && Array.isArray(card.correct)) {
-        const optionItems = document.querySelectorAll('.option-item');
-
-        for (const item of optionItems) {
-            const optionIndex = Number.parseInt(item.dataset.index);
-            const isOptionCorrect = card.correct.includes(optionIndex);
-            const isOptionSelected = selectedOptionIndices.includes(optionIndex);
-
-            // First remove any existing styling classes
-            item.classList.remove('correct', 'incorrect');
-
-            // Add appropriate styling
-            if (isOptionCorrect) {
-                item.classList.add('correct');
-            } else if (isOptionSelected) {
-                item.classList.add('incorrect');
-            }
-        }
-    }
-
-    updateStatistics();
-
     // Focus the next button after marking
-    if (nextCardBtn.style.display !== 'none') {
+    if (!nextCardBtn.hidden) {
         nextCardBtn.focus({ preventScroll: true });
     }
 }
@@ -4860,7 +4970,6 @@ function showCalibrationCue(confidence, score) {
     if (confidence === 3 && !correct) text = 'Überschätzt: Diese Karte kommt früher wieder.';
     else if (confidence === 1 && correct) text = 'Besser als gedacht!';
     calibrationCueEl.textContent = text;
-    calibrationCueEl.className = `calibration-cue ${correct ? 'calibration-under' : 'calibration-over'}`;
     calibrationCueEl.hidden = !text;
 }
 
@@ -4876,7 +4985,7 @@ const CLOSURE_MS = 750;
 /** A beat to see which rating was chosen before moving on. */
 const STAMP_MS = 250;
 /** The results screen settles before the round's celebration starts. */
-const RESULTS_BEAT_MS = 400;
+const RESULTS_BEAT_MS = 1400;
 
 /** @type {number[]} timers of the current pacing sequence */
 let pendingTimers = [];
@@ -4908,7 +5017,7 @@ function later(fn, ms) {
 
 /**
  * Run `fn` once the card has stopped moving (the turn to the answer side, or a
- * fly-in still in progress). Waits for the real CSS transition rather than a
+ * move up from the pile). Waits for the real CSS transition rather than a
  * timer guessing its length, which drifts on a busy phone. Skipped when the
  * sequence is cancelled or the turn is interrupted.
  * @param {() => void} fn
@@ -4954,23 +5063,56 @@ function cancelPending() {
 }
 
 /**
- * Move to the next card — after anything still celebrating the last one has
- * faded, so the new question gets the stage to itself.
+ * Advance to the next card, one event after the other: the celebration fades,
+ * the card flies into its portion of the round bar, the next one moves up.
  */
 function showNextCard() {
-    // Only an answered card can be left; this also absorbs a double tap on
-    // "Weiter" (the next card starts unanswered).
     if (!isAnswered || advancing) return;
     cancelPending();
     advancing = true;
     const token = advanceToken;
     const cleared = globalThis.confetti ? globalThis.confetti.clear() : Promise.resolve();
-    cleared.then(() => {
-        if (token !== advanceToken) return; // undone or left meanwhile
-        advancing = false;
-        currentCardIndex++;
-        showCurrentCard();
-    });
+    cleared
+        .then(() => (token === advanceToken ? flyToRoundBar() : undefined))
+        .then(() => {
+            if (token !== advanceToken) return; // undone or left meanwhile
+            advancing = false;
+            currentCardIndex++;
+            showCurrentCard();
+        });
+}
+
+/**
+ * The card shrinks into the bar, where its level's portion grows by one.
+ * @returns {Promise<void>} resolves when it has landed
+ */
+async function flyToRoundBar() {
+    const level = cardLevel(spacedRepetitionData[getCardKey(cards[currentCardIndex])]) ?? 0;
+    const count = countRoundLevels();
+    const land = () => {
+        drawLevelBar(roundBarEl, count);
+        const part = roundBarEl.querySelector(`[data-level="${level}"]`);
+        part.classList.add('grew');
+        setTimeout(() => part.classList.remove('grew'), 300);
+    };
+    if (prefersReducedMotion() || typeof flipCard.getAnimations !== 'function') {
+        land();
+        return;
+    }
+
+    let before = 0;
+    for (let firmer = 3; firmer > level; firmer--) before += count.levels[firmer];
+    const middle = (before + count.levels[level] / 2) / count.total;
+    const bar = roundBarEl.getBoundingClientRect();
+    const card = cardContainer.getBoundingClientRect();
+    const x = bar.left + bar.width * middle - (card.left + card.width / 2);
+    const y = bar.top + bar.height / 2 - (card.top + card.height / 2);
+    flipCard.style.setProperty('--fly-x', `${x}px`);
+    flipCard.style.setProperty('--fly-y', `${y}px`);
+    flipCard.classList.add('fly-away');
+    const flight = flipCard.getAnimations().map((a) => a.finished);
+    await Promise.allSettled(flight);
+    if (flipCard.classList.contains('fly-away')) land();
 }
 
 /**
@@ -4980,7 +5122,7 @@ function showNextCard() {
  */
 function afterCardSettles(fn) {
     setTimeout(() => {
-        if (!flipCard.classList.contains('fly-in-bottom')) {
+        if (!flipCard.classList.contains('next-up')) {
             fn();
             return;
         }
@@ -4996,29 +5138,26 @@ function afterCardSettles(fn) {
 }
 
 /**
- * Update the statistics display
+ * The header and the bar of the round: which card this is, how the answered
+ * ones sit, and how many still wait in the pile.
  */
 function updateStatistics() {
-    const totalCards = cards.length;
-    const completedCards = answeredCards.filter((a) => a !== null).length;
-    const remainingCards = totalCards - completedCards;
-    const percentageComplete = totalCards > 0 ? (completedCards / totalCards) * 100 : 0;
+    const total = cards.length;
+    cardsPositionEl.textContent = String(Math.min(currentCardIndex + 1, total));
+    cardsTotalEl.textContent = String(total);
+    // The pile below the card: two edges, one, or none under the last card.
+    cardContainer.dataset.rest = String(Math.max(0, Math.min(total - currentCardIndex - 1, 2)));
+    drawLevelBar(roundBarEl, countRoundLevels());
+}
 
-    cardsRemainingElement.textContent = remainingCards;
-    cardsCompletedElement.textContent = completedCards;
-    correctCountElement.textContent = formatScore(correctCount);
-    incorrectCountElement.textContent = formatScore(incorrectCount);
-
-    progressBar.style.width = `${percentageComplete}%`;
-    // Mirror progress onto the progressbar role for assistive tech.
-    const progressTrack = progressBar.parentElement;
-    if (progressTrack) {
-        progressTrack.setAttribute('aria-valuenow', String(Math.round(percentageComplete)));
-        progressTrack.setAttribute(
-            'aria-valuetext',
-            `${completedCards} von ${totalCards} Karten bearbeitet`
-        );
-    }
+/**
+ * Levels of the cards answered in this round.
+ * @returns {{levels: number[], total: number}}
+ */
+function countRoundLevels() {
+    const answered = cards.filter((_, i) => answeredCards[i] !== null);
+    const { levels } = countLevels(answered.map((c) => getCardKey(c)));
+    return { levels, total: cards.length };
 }
 
 // ============================================================================
@@ -5026,130 +5165,42 @@ function updateStatistics() {
 // ============================================================================
 
 /**
- * Show feedback and statistics when quiz is complete
+ * The end of a round: the card box, what it did for the Lernstand, what next.
+ * The plain score is one tap away, not the headline.
  */
 function showFeedback() {
     const totalAnswered = correctCount + incorrectCount;
     const percentageCorrect =
         totalAnswered > 0 ? Math.round((correctCount / totalAnswered) * 100) : 0;
-
     finalScoreElement.textContent = `${percentageCorrect} % (${formatScore(correctCount)} von ${formatScore(totalAnswered)})`;
+
+    const count = countLevels(cards.map((c) => getCardKey(c)));
+    renderCardBox(document.querySelector('#round-box'), count);
+    document.querySelector('#round-lead').textContent = roundLead(count);
+
+    const realDecks = activeDecks.filter((d) => savedDecks[d]);
+    const knowledge = computeDeckKnowledge(realDecks);
+    renderRoundLernstand(knowledge, masteryTargetPercent(realDecks));
+    document.querySelector('#feedback-calibration').textContent = describeCalibration();
+    renderDeckStats();
+    document.querySelector('#round-details').open = false;
+
     feedbackElement.classList.remove('hidden');
     cardContainer.classList.add('hidden');
 
-    // Overall knowledge estimate for the studied decks (after this session's
-    // answers are recorded) — gives crammers a "bin ich bereit?" readout.
-    let knowledgeLine = document.querySelector('#feedback-knowledge');
-    if (!knowledgeLine) {
-        knowledgeLine = document.createElement('div');
-        knowledgeLine.id = 'feedback-knowledge';
-        knowledgeLine.className = 'feedback-knowledge';
-        // final-score is a <span> inside a <p> — insert after the paragraph
-        finalScoreElement.parentElement.after(knowledgeLine);
-    }
-    const realDecks = activeDecks.filter((d) => savedDecks[d]);
-    const knowledge = computeDeckKnowledge(realDecks);
-    if (knowledge.total > 0) {
-        const level = levelClass(knowledge.percent, masteryTargetPercent(realDecks));
-        knowledgeLine.className = `feedback-knowledge feedback-knowledge-${level}`;
-        knowledgeLine.textContent = `📈 Lernstand: ${knowledge.percent} % (${knowledge.attempted} von ${knowledge.total} Karten geübt)`;
-        knowledgeLine.classList.remove('hidden');
-    } else {
-        knowledgeLine.classList.add('hidden');
-    }
-
-    // Calibration summary: how well the student's confidence matched reality.
-    let calibrationLine = document.querySelector('#feedback-calibration');
-    if (!calibrationLine) {
-        calibrationLine = document.createElement('div');
-        calibrationLine.id = 'feedback-calibration';
-        calibrationLine.className = 'feedback-knowledge';
-        (document.querySelector('#feedback-knowledge') ?? finalScoreElement.parentElement).after(
-            calibrationLine
-        );
-    }
-    if (sessionCalibration.length > 0) {
-        const avgConf =
-            sessionCalibration.reduce((a, e) => a + (e.confidence - 1) / 2, 0) /
-            sessionCalibration.length;
-        const avgScore =
-            sessionCalibration.reduce((a, e) => a + e.score, 0) / sessionCalibration.length;
-        const sure = sessionCalibration.filter((e) => e.confidence === 3);
-        let msg;
-        if (sure.length > 0) {
-            const sureCorrect = Math.round(
-                (sure.filter((e) => e.score >= SR_PASS_SCORE).length / sure.length) * 100
-            );
-            msg = `Selbsteinschätzung: von deinen „sicher“-Karten lagst du zu ${sureCorrect} % richtig`;
-        } else {
-            msg = `Selbsteinschätzung für ${sessionCalibration.length} Karten erfasst`;
-        }
-        const gap = avgConf - avgScore;
-        if (gap > 0.15) msg += ' · du neigst zur Überschätzung';
-        else if (gap < -0.15) msg += ' · du bist strenger zu dir als nötig';
-        else msg += ' · deine Einschätzung passt gut';
-        calibrationLine.textContent = msg;
-        calibrationLine.classList.remove('hidden');
-    } else {
-        calibrationLine.classList.add('hidden');
-    }
-
-    // Record the journey (session log + daily snapshot) and the gamification
-    // line — remembering what was written, so an undo from this screen can
-    // take it back instead of logging the session twice on re-completion.
     const prevAchievements = structuredClone(achievements);
     const sessionEntry = recordSession();
     const snapshotEntry = recordLernstandSnapshot();
-    renderFeedbackGamification(knowledge);
+    renderFeedbackGamification();
     lastSessionRecord = { sessionEntry, snapshotEntry, prevAchievements };
 
-    // Show/hide buttons based on whether we're in SR bucket mode
     const isFromSRBuckets = activeDecks.length === 1 && activeDecks[0] === 'SR Buckets';
     restartBtn.style.display = isFromSRBuckets ? 'none' : '';
     uploadNewBtn.style.display = isFromSRBuckets ? 'none' : '';
     feedbackProgressBtn.style.display = isFromSRBuckets ? 'none' : '';
     returnToSrBtn.style.display = isFromSRBuckets ? '' : 'none';
 
-    // Display per-deck statistics
-    deckStatsContainer.innerHTML = '';
-
-    if (activeDecks.length > 1) {
-        const deckStatsHeader = document.createElement('h3');
-        deckStatsHeader.textContent = 'Statistik pro Deck:';
-        deckStatsContainer.append(deckStatsHeader);
-
-        const deckStatsList = document.createElement('div');
-        deckStatsList.className = 'deck-stats-list';
-
-        for (const deckName in deckStats) {
-            const stats = deckStats[deckName];
-            const totalAnswered = stats.correct + stats.incorrect;
-
-            if (totalAnswered === 0) continue;
-
-            const deckAccuracy = Math.round((stats.correct / totalAnswered) * 100);
-            const deckKnowledge = savedDecks[deckName] ? computeDeckKnowledge([deckName]) : null;
-            const knowledgeSuffix =
-                deckKnowledge && deckKnowledge.total > 0
-                    ? `, Lernstand ${deckKnowledge.percent}%`
-                    : '';
-
-            const deckStatItem = document.createElement('div');
-            deckStatItem.className = 'deck-stat-item';
-            deckStatItem.innerHTML = `
-                <strong>${sanitizeHTML(savedDecks[deckName] ? deckLabel(deckName) : deckName)}:</strong>
-                ${formatScore(stats.correct)} richtig,
-                ${formatScore(stats.incorrect)} falsch,
-                ${deckAccuracy}% Genauigkeit${knowledgeSuffix}
-            `;
-
-            deckStatsList.append(deckStatItem);
-        }
-
-        deckStatsContainer.append(deckStatsList);
-    }
-
-    // Focus first visible action button
+    // Focus the appropriate button
     setTimeout(() => {
         if (restartBtn.style.display !== 'none') {
             restartBtn.focus({ preventScroll: true });
@@ -5157,6 +5208,163 @@ function showFeedback() {
             returnToSrBtn.focus({ preventScroll: true });
         }
     }, 100);
+}
+
+/**
+ * @param {{levels: number[], total: number}} count - the cards of this round
+ * @returns {string}
+ */
+function roundLead({ levels, total }) {
+    const sitting = levels[3];
+    const more = sitting - sessionStartSitting;
+    const gain = more > 0 && sessionStartSitting > 0 ? `, ${more} mehr als vor der Runde` : '';
+    if (sitting === total) {
+        return total === 1 ? 'Diese Karte sitzt.' : `Alle ${total} Karten sitzen${gain}.`;
+    }
+    const start =
+        sitting === 0
+            ? `${formatCardCount(total)} geübt.`
+            : `${sitting} von ${total} Karten sitzen${gain}.`;
+    return `${start} Was wackelt, kommt beim nächsten Mal zuerst.`;
+}
+
+/**
+ * Four compartments with the cards in them; ten cards make one bundle.
+ * @param {HTMLElement} box
+ * @param {{levels: number[], total: number}} count
+ */
+function renderCardBox(box, { levels, total }) {
+    const pieces = levels.reduce((sum, n) => sum + Math.floor(n / 10) + (n % 10), 0);
+    // However many cards there are, all have landed after about half a second.
+    const delay = Math.min(45, 560 / Math.max(pieces, 1));
+    let landed = 0;
+    const piece = (level, className) => {
+        const el = document.createElement('i');
+        el.className = className;
+        el.dataset.level = String(level);
+        el.style.animationDelay = `${Math.round(landed++ * delay)}ms`;
+        return el;
+    };
+
+    box.replaceChildren();
+    for (const [level, n] of levels.entries()) {
+        const part = document.createElement('div');
+        part.className = 'box-part';
+        part.dataset.level = String(level);
+        const stack = document.createElement('div');
+        stack.className = 'box-cards';
+
+        const bundles = Math.floor(n / 10);
+        const singles = n % 10;
+        // Side by side as soon as one pile would be too high (28 and 7 px each).
+        let piles = 1;
+        while (piles < 4 && Math.ceil(bundles / piles) * 28 + singles * 7 > 150) piles++;
+        const row = document.createElement('div');
+        row.className = 'box-bundles';
+        for (let p = 0; p < piles && bundles > 0; p++) {
+            const pile = document.createElement('span');
+            const height = Math.floor(bundles / piles) + (p < bundles % piles ? 1 : 0);
+            for (let k = 0; k < height; k++) {
+                const bundle = piece(level, 'box-ten');
+                const band = document.createElement('b');
+                band.textContent = '10';
+                bundle.append(band);
+                pile.append(bundle);
+            }
+            row.append(pile);
+        }
+        for (let k = 0; k < singles; k++) stack.append(piece(level, 'box-one'));
+        stack.append(row);
+
+        const label = document.createElement('div');
+        label.className = 'box-label';
+        const number = document.createElement('b');
+        number.textContent = String(n);
+        label.append(LEVEL_WORDS[level], number);
+        part.append(stack, label);
+        box.append(part);
+    }
+    const contents = levels.map((n, i) => `${LEVEL_WORDS[i]} ${n}`).join(', ');
+    box.setAttribute('aria-label', `Karteikasten mit ${total} Karten: ${contents}`);
+}
+
+/**
+ * Lernstand before and after the round, with the goal on the bar.
+ * @param {{percent: number, total: number}} knowledge
+ * @param {number} target - percent
+ */
+function renderRoundLernstand({ percent, total }, target) {
+    const section = document.querySelector('#feedback-knowledge');
+    section.classList.toggle('hidden', total === 0);
+    if (total === 0) return;
+    const before = sessionStartLernstand;
+    section.innerHTML = `
+        <div class="goal-head">
+            <h3>Lernstand</h3>
+            <p>${before > 0 && before !== percent ? `<span class="goal-before">vorher ${before} %</span>` : ''}<span class="goal-now">${percent} %</span></p>
+        </div>
+        ${goalBarHTML(before, target)}`;
+    const fill = section.querySelector('.goal-fill');
+    later(() => {
+        fill.style.width = `${percent}%`;
+    }, 1000);
+}
+
+/**
+ * @param {number} percent
+ * @param {number} target
+ * @returns {string} trusted markup
+ */
+function goalBarHTML(percent, target) {
+    return `<div class="goal-bar" role="img" aria-label="Lernstand, Ziel ${target} Prozent">
+        <span class="goal-fill" style="width:${percent}%"></span>
+        <span class="goal-mark" style="left:${target}%"><span>Ziel ${target} %</span></span>
+    </div>`;
+}
+
+/**
+ * How well the self-assessment of this round matched, in one sentence.
+ * @returns {string} empty when nothing was assessed
+ */
+function describeCalibration() {
+    const rated = sessionCalibration.length;
+    if (rated === 0) return '';
+    const gap =
+        average(sessionCalibration.map((e) => (e.confidence - 1) / 2)) -
+        average(sessionCalibration.map((e) => e.score));
+    let judgement = 'Deine Einschätzung passt gut.';
+    if (gap > 0.15) judgement = 'Du neigst dazu, dich zu überschätzen.';
+    else if (gap < -0.15) judgement = 'Du bist strenger zu dir als nötig.';
+
+    const sure = sessionCalibration.filter((e) => e.confidence === 3);
+    if (sure.length === 0) return judgement;
+    const right = sure.filter((e) => e.score >= SR_PASS_SCORE).length;
+    return `Bei „Sicher“ lagst du ${right} von ${sure.length} Mal richtig. ${judgement}`;
+}
+
+/**
+ * @param {number[]} values - at least one
+ * @returns {number}
+ */
+function average(values) {
+    return values.reduce((a, b) => a + b, 0) / values.length;
+}
+
+/** Result per deck, when the round mixed several. */
+function renderDeckStats() {
+    deckStatsContainer.replaceChildren();
+    if (activeDecks.length < 2) return;
+    const list = document.createElement('ul');
+    list.className = 'deck-stats-list';
+    for (const [deckName, stats] of Object.entries(deckStats)) {
+        const answered = stats.correct + stats.incorrect;
+        if (answered === 0) continue;
+        const item = document.createElement('li');
+        const share = Math.round((stats.correct / answered) * 100);
+        item.textContent = `${savedDecks[deckName] ? deckLabel(deckName) : deckName}: ${share} %`;
+        list.append(item);
+    }
+    deckStatsContainer.append(list);
 }
 
 /**
@@ -5187,7 +5395,7 @@ function restartQuiz() {
     undoStack = [];
     undoBtn.disabled = true;
     sessionCalibration = [];
-    sessionStartLernstand = computeDeckKnowledge(activeDecks.filter((d) => savedDecks[d])).percent;
+    rememberRoundStart();
 
     // Reshuffle and re-order by review urgency for the repeat run
     shuffleCards();
@@ -5208,8 +5416,8 @@ function returnToSRManager() {
     // Hide quiz content, return to the hub on the "Karten verwalten" tab
     appContent.classList.add('hidden');
     feedbackElement.classList.add('hidden');
-    document.querySelector('#file-input-container').style.display = 'block';
-    appTitle.textContent = 'Lernkarten';
+    document.querySelector('#file-input-container').hidden = false;
+    setHeader('Lernkarten');
     activeDecks = [];
     openProgressView('manage');
 }
@@ -5227,15 +5435,14 @@ function resetAndUpload() {
     }
 
     // Reset everything and show file upload
-    document.querySelector('#file-input-container').style.display = 'block';
+    document.querySelector('#file-input-container').hidden = false;
     appContent.classList.add('hidden');
     feedbackElement.classList.add('hidden');
     cardContainer.classList.remove('hidden');
     fileInput.value = '';
 
     // Reset the app title
-    appTitle.textContent = 'Lernkarten';
-    appSubtitle.style.display = '';
+    setHeader('Lernkarten');
 
     // Clear any error messages
     errorMessageElement.classList.add('hidden');
@@ -5390,6 +5597,73 @@ function cardKnowledge(data) {
 }
 
 /**
+ * How well one card sits. The single measure behind every bar, box and count:
+ * 0 Üben, 1 Wackelt, 2 Fast, 3 Sitzt.
+ * @param {{history?: number[], step?: number}} [data]
+ * @returns {0|1|2|3|null} null: not practised yet
+ */
+function cardLevel(data) {
+    if (!data?.history?.length) return null;
+    if (cardKnowledge(data) >= SITS_FROM) return 3;
+    const last = data.history.at(-1);
+    if (last === 0) return 0;
+    return last < SR_PASS_SCORE ? 1 : 2;
+}
+
+/**
+ * @param {string[]} cardKeys
+ * @returns {{levels: number[], fresh: number, total: number}} cards per level,
+ *   and how many were never practised
+ */
+function countLevels(cardKeys) {
+    const levels = [0, 0, 0, 0];
+    let fresh = 0;
+    for (const key of cardKeys) {
+        const level = cardLevel(spacedRepetitionData[key]);
+        if (level === null) fresh++;
+        else levels[level]++;
+    }
+    return { levels, fresh, total: cardKeys.length };
+}
+
+/**
+ * Every practisable card of the given decks, as storage keys.
+ * @param {string[]} deckNames
+ * @returns {string[]}
+ */
+function cardKeysOf(deckNames) {
+    return deckNames.flatMap((deckName) =>
+        (savedDecks[deckName]?.cards || [])
+            // Pool-only identify cards (no photo) are never quizzed.
+            .filter((card) => !isPoolOnlyIdentify(card))
+            .map((card) => `${deckName}|||${card.question}`)
+    );
+}
+
+/**
+ * Draw the levels as portions of one bar, the firm ones first.
+ * @param {HTMLElement} bar - .level-bar
+ * @param {{levels: number[], total: number}} count
+ */
+function drawLevelBar(bar, { levels, total }) {
+    for (const level of [3, 2, 1, 0]) {
+        let part = bar.querySelector(`[data-level="${level}"]`);
+        if (!part) {
+            part = document.createElement('i');
+            part.dataset.level = String(level);
+            bar.append(part);
+        }
+        part.hidden = levels[level] === 0;
+        part.style.width = `${(levels[level] / Math.max(total, 1)) * 100}%`;
+    }
+    bar.setAttribute('role', 'img');
+    bar.setAttribute(
+        'aria-label',
+        `Von ${total} Karten: ${levels[3]} sitzen, ${levels[2]} fast, ${levels[1]} wackeln, ${levels[0]} üben`
+    );
+}
+
+/**
  * Aggregate knowledge estimate over all cards of the given decks.
  * Cards never attempted count as 0, so the percentage reflects both
  * coverage and mastery — a deck is only "green" once everything sits.
@@ -5459,43 +5733,6 @@ function srDataForDecks(deckNames) {
         if (keys.has(key)) out.push(value);
     }
     return out;
-}
-
-/**
- * Build the small "Lernstand" badge (mini progress bar + percent) shown in
- * deck rows. Returns null when no card of the decks was ever attempted.
- * @param {string[]} deckNames
- * @returns {HTMLElement|null}
- */
-function buildKnowledgeBadge(deckNames) {
-    const knowledge = computeDeckKnowledge(deckNames);
-    if (knowledge.attempted === 0) return null;
-
-    const badge = document.createElement('span');
-    const level = levelClass(knowledge.percent, masteryTargetPercent(deckNames));
-    badge.className = `topic-knowledge topic-knowledge-${level}`;
-    badge.title =
-        `Lernstand: berücksichtigt deine letzten Antworten und wie sicher die Karten ` +
-        `bereits wiederholt wurden (${knowledge.attempted} von ${knowledge.total} Karten geübt).`;
-
-    const bar = document.createElement('span');
-    bar.className = 'topic-knowledge-bar';
-    const fill = document.createElement('span');
-    fill.className = 'topic-knowledge-fill';
-    fill.style.width = `${knowledge.percent}%`;
-    bar.append(fill);
-
-    const text = document.createElement('span');
-    text.className = 'topic-knowledge-text';
-    text.textContent = `${knowledge.percent} %`;
-
-    badge.append(bar, text);
-
-    // Tiny trend sparkline if this topic has enough snapshot history
-    const spark = buildSparkline(deckTrendSeries(deckNames));
-    if (spark) badge.append(spark);
-
-    return badge;
 }
 
 /**
@@ -5732,7 +5969,6 @@ function triggerConfetti(intensity = 'pop', origin = null) {
 function celebrationOrigin() {
     const candidates = [
         answerVerdictEl,
-        identifyResultContainer.querySelector('.identify-reveal-status'),
         identifyResultContainer.querySelector('.identify-reveal-name'),
     ];
     for (const el of candidates) {
@@ -5778,7 +6014,6 @@ function openBookView(cardsToShow, title) {
     bookViewTitle.textContent = title;
     // Picker-only chrome: the subtitle ("Importiere …") and the preview CTA,
     // which the library preview re-enables right after this call.
-    appSubtitle.style.display = 'none';
     bookViewImportLink.classList.add('hidden');
     bookViewCards.innerHTML = '';
 
@@ -5850,11 +6085,7 @@ function openBookView(cardsToShow, title) {
                     const correctAttempts = history.filter((s) => s === 1).length;
                     badgeText = `${correctAttempts} von ${history.length} Mal richtig beantwortet`;
                 }
-                const avgScore = history.reduce((a, b) => a + b, 0) / history.length;
-                let badgeClass = 'book-sr-overdue';
-                if (avgScore >= 0.8) badgeClass = 'book-sr-good';
-                else if (avgScore >= 0.5) badgeClass = '';
-                html += `<div class="book-card-sr-badge ${badgeClass}">${sanitizeHTML(badgeText)}</div>`;
+                html += `<div class="book-card-sr-badge">${sanitizeHTML(badgeText)}</div>`;
             }
         }
 
@@ -5880,17 +6111,17 @@ function openBookView(cardsToShow, title) {
             for (let j = 0; j < card.options.length; j++) {
                 const isCorrect = card.correct && card.correct.includes(j);
                 html += `<div class="book-option ${isCorrect ? 'book-option-correct' : 'book-option-wrong'}">`;
-                html += `<span>${isCorrect ? '✓' : '✗'}</span> <span>${sanitizeHTML(card.options[j])}</span>`;
+                html += `${globalThis.symbols.icon(isCorrect ? 'check' : 'cross', 18, 3).outerHTML} <span>${isCorrect ? '<span class="sr-only">Richtig: </span>' : ''}${sanitizeHTML(card.options[j])}</span>`;
                 html += '</div>';
                 if (card.explanations && card.explanations[String(j)]) {
-                    html += `<div class="book-option-explanation">${sanitizeHTML(card.explanations[String(j)])}</div>`;
+                    html += `<div class="book-option-explanation">${sanitizeHTML(plainExplanation(card.explanations[String(j)]))}</div>`;
                 }
             }
             html += '</div>';
         } else if (card.pairs && Array.isArray(card.pairs)) {
             html += '<div class="book-card-pairs">';
             for (const pair of card.pairs) {
-                html += `<div class="book-pair-row"><span class="book-pair-left">${sanitizeHTML(pair.left)}</span><span class="book-pair-arrow">↔</span><span class="book-pair-right">${sanitizeHTML(pair.right)}</span></div>`;
+                html += `<div class="book-pair-row"><span class="book-pair-left">${sanitizeHTML(pair.left)}</span><span aria-hidden="true">–</span><span class="book-pair-right">${sanitizeHTML(pair.right)}</span></div>`;
             }
             html += '</div>';
         } else {
@@ -5909,7 +6140,7 @@ function openBookView(cardsToShow, title) {
     }
 
     // Hide everything else, show book view
-    document.querySelector('#file-input-container').style.display = 'none';
+    document.querySelector('#file-input-container').hidden = true;
     appContent.classList.add('hidden');
     bookView.classList.remove('hidden');
 }
@@ -6127,70 +6358,6 @@ function openBookViewForBucket(step) {
 // ============================================================================
 
 /**
- * Build the ladder-distribution bar (how many cards sit in each consolidation
- * stage) plus a compact facts line. Rendered in the progress overview; reuses
- * the existing sr-bucket-bar styling.
- * @param {string[]} [deckNames] Restrict to these decks; omit for the whole library.
- * @returns {string} HTML
- */
-function buildLadderDistributionHTML(deckNames) {
-    const srEntries = srDataForDecks(deckNames);
-    const total = srEntries.length;
-    if (total === 0) {
-        return '<p class="progress-empty">Noch keine Karten im Wiederholungssystem – starte eine Lernsitzung.</p>';
-    }
-    // Warm (wobbly) to cool (settled), getting darker towards both ends. The
-    // old red→green ramp collapsed for red-green colour-blind students: the
-    // first and last stage (the difference that matters) looked alike.
-    const colors = ['#d73027', '#fc8d59', '#fee090', '#91bfdb', '#4575b4'];
-    // Named by the same stage numbers as the "Karten verwalten" tab (whose
-    // names differ per stage: step 1 there is "Frisch gelernt", not "Wackelig").
-    const labels = [
-        'Stufe 1–2 (Minuten)',
-        'Stufe 3–4 (Stunden)',
-        'Stufe 5 (1 Tag)',
-        'Stufe 6 (3 Tage)',
-        'Stufe 7 (7 Tage)',
-    ];
-    const counts = [0, 0, 0, 0, 0];
-    let attempts = 0;
-    let scoreSum = 0;
-    for (const data of srEntries) {
-        const step = data.step ?? 0;
-        if (step <= 1) counts[0]++;
-        else if (step <= 3) counts[1]++;
-        else if (step === 4) counts[2]++;
-        else if (step === 5) counts[3]++;
-        else counts[4]++;
-        if (data.history) {
-            for (const s of data.history) {
-                scoreSum += s;
-                attempts++;
-            }
-        }
-    }
-
-    let html = '<div class="sr-bucket-bar">';
-    for (let i = 0; i < 5; i++) {
-        const pct = (counts[i] / total) * 100;
-        if (pct > 0) {
-            html += `<div class="sr-bucket-bar-segment" style="width:${pct}%;background:${colors[i]}" title="${labels[i]}: ${counts[i]}"></div>`;
-        }
-    }
-    html += '</div><div class="sr-bucket-bar-legend">';
-    for (let i = 0; i < 5; i++) {
-        if (counts[i] > 0) {
-            html += `<span style="--legend-color:${colors[i]}">${labels[i]}: ${counts[i]}</span>`;
-        }
-    }
-    html += '</div>';
-    if (attempts > 0) {
-        html += `<div class="ladder-facts">${attempts} Versuche · Ø ${Math.round((scoreSum / attempts) * 100)} % richtig</div>`;
-    }
-    return html;
-}
-
-/**
  * Wire a single delegated click handler for the SR bucket list. The list is
  * rebuilt via innerHTML on every render, so per-element listeners would leak;
  * delegation on the stable container handles every (re)rendered control and
@@ -6247,7 +6414,7 @@ function displaySpacedRepetitionBuckets() {
     // Check if there are any cards with SR data
     if (Object.keys(spacedRepetitionData).length === 0) {
         srBucketsDisplay.innerHTML =
-            '<div class="sr-empty-message">Noch keine Karten im Spaced Repetition System. Beantworte Fragen im Spaced Repetition Modus, um Karten hier zu sehen.</div>';
+            '<div class="sr-empty-message">Hier erscheinen deine Karten, sobald du die ersten geübt hast.</div>';
         startSelectedBucketsBtn.disabled = true;
         return;
     }
@@ -6301,9 +6468,9 @@ function displaySpacedRepetitionBuckets() {
                     <input type="checkbox" class="sr-bucket-checkbox" data-action="toggle-select" data-step="${step}" ${isChecked} aria-label="${stepLabel} zum Üben auswählen">
                     <button type="button" class="sr-bucket-toggle" data-action="toggle-expand" data-step="${step}" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-controls="bucket-cards-${step}">
                         <span class="sr-bucket-title">${stepLabel}</span>
-                        <span class="sr-bucket-sub"><span class="sr-bucket-count">${formatCardCount(playable)}${overdueCount > 0 ? ` · ${overdueCount} fällig` : ''}${orphanNote}</span> <span class="sr-bucket-interval">Wiederholung nach ${SR_STEP_LABELS[step] ?? '–'}</span></span>
+                        <span class="sr-bucket-sub"><span class="sr-bucket-count">${formatCardCount(playable)}${overdueCount > 0 ? ` · ${overdueCount} fällig` : ''}${orphanNote}</span></span>
                     </button>
-                    <button type="button" class="sr-bucket-book-btn" data-action="book" data-step="${step}" title="Im Lesemodus ansehen" aria-label="${stepLabel} im Lesemodus ansehen">📖</button>
+                    <button type="button" class="sr-bucket-book-btn" data-action="book" data-step="${step}" title="Im Lesemodus ansehen" aria-label="${stepLabel} im Lesemodus ansehen">${globalThis.symbols.icon('book').outerHTML}</button>
                 </div>
                 <div class="sr-bucket-cards ${isExpanded}" id="bucket-cards-${step}">
                     ${cards
@@ -6314,13 +6481,13 @@ function displaySpacedRepetitionBuckets() {
                             ${orphan ? '<div class="sr-card-orphan">Nicht mehr im Deck – „Aufräumen“ entfernt den Eintrag.</div>' : ''}
                             <div class="sr-card-meta">
                                 <span class="sr-card-next-review ${isOverdue ? 'sr-overdue' : 'sr-on-time'}">
-                                    ${isOverdue ? '⚠️ Fällig' : '✓'} ${formatDate(data.nextReview)}
+                                    ${isOverdue ? 'Fällig' : `Kommt ${formatDate(data.nextReview)} wieder`}
                                 </span>
                                 <div class="sr-card-actions">
-                                    <button class="sr-move-btn" data-action="move" data-step="${step}" title="Zu anderer Stufe verschieben">
+                                    <button type="button" class="link-btn" data-action="move" data-step="${step}" title="Zu anderer Stufe verschieben">
                                         Verschieben
                                     </button>
-                                    <button class="sr-delete-btn" data-action="delete" title="Aus der Wiederholung entfernen (der Lernfortschritt dieser Karte wird gelöscht)">
+                                    <button type="button" class="link-btn" data-action="delete" title="Aus der Wiederholung entfernen (der Lernfortschritt dieser Karte wird gelöscht)">
                                         Löschen
                                     </button>
                                 </div>
@@ -6348,20 +6515,13 @@ function formatCardCount(n) {
 }
 
 /**
- * Human-readable label for a ladder step
- * @param {number} step
+ * A stage by its waiting time. No adjectives: "wackelt" and "sitzt" belong to
+ * the levels, which follow the answers, not the calendar.
+ * @param {number} step - 0-based ladder step
+ * @returns {string}
  */
 function getStepLabel(step) {
-    const names = [
-        'Wackelig',
-        'Frisch gelernt',
-        'Im Aufbau',
-        'Fast sicher',
-        'Sicher',
-        'Sehr sicher',
-        'Langzeit',
-    ];
-    return `Stufe ${step + 1}: ${names[step] ?? 'Unbekannt'}`;
+    return `Stufe ${step + 1}: wieder nach ${SR_STEP_LABELS[step] ?? '–'}`;
 }
 
 /**
@@ -6662,7 +6822,7 @@ function formatDate(date) {
     const diffHours = Math.round(diffMinutes / 60);
     if (diffHours < 24) return `in ${diffHours} Std`;
     const diffDays = Math.round(diffHours / 24);
-    if (diffDays === 1) return 'Morgen';
+    if (diffDays === 1) return 'morgen';
     return `in ${diffDays} Tagen`;
 }
 
@@ -6702,39 +6862,11 @@ function saveProgressData() {
 }
 
 /**
- * A card counts as "mastered" once its recency-weighted knowledge is high.
+ * A card that sits is not asked "Wie sicher bist du?" any more.
  * @param {object} card
  */
 function isCardMastered(card) {
-    const data = spacedRepetitionData[getCardKey(card)];
-    return !!data?.history?.length && cardKnowledge(data) >= 0.8;
-}
-
-/**
- * Coverage/mastery tally across the given decks.
- * @param {string[]} deckNames
- * @returns {{mastered:number, attempted:number, total:number}}
- */
-function countMastered(deckNames) {
-    let mastered = 0;
-    let attempted = 0;
-    let total = 0;
-    for (const deckName of deckNames) {
-        const deck = savedDecks[deckName];
-        if (!deck?.cards) continue;
-        for (const c of deck.cards) {
-            // Pool-only identify cards (no photo) are never quizzed, so counting
-            // them would permanently understate the readiness denominator.
-            if (isPoolOnlyIdentify(c)) continue;
-            total++;
-            const data = spacedRepetitionData[`${deckName}|||${c.question}`];
-            if (data?.history?.length) {
-                attempted++;
-                if (cardKnowledge(data) >= 0.8) mastered++;
-            }
-        }
-    }
-    return { mastered, attempted, total };
+    return cardLevel(spacedRepetitionData[getCardKey(card)]) === 3;
 }
 
 /**
@@ -6801,7 +6933,6 @@ function recordLernstandSnapshot() {
     const knowledge = computeDeckKnowledge(allDecks);
     if (knowledge.attempted === 0) return null;
 
-    const { mastered } = countMastered(allDecks);
     const cal = computeCalibration();
     const perDeck = {};
     for (const d of allDecks) {
@@ -6813,7 +6944,7 @@ function recordLernstandSnapshot() {
         overallPercent: knowledge.percent,
         attempted: knowledge.attempted,
         total: knowledge.total,
-        masteredCount: mastered,
+        masteredCount: countLevels(cardKeysOf(allDecks)).levels[3],
         calibration: cal.percent,
         perDeck,
     };
@@ -6880,9 +7011,7 @@ function checkAchievements() {
             !achievements.deckMastered[d]
         ) {
             achievements.deckMastered[d] = new Date().toISOString();
-            const cats = deckCategoriesLabel(d);
-            const label = deckLabel(d);
-            earned.push(cats ? `Deck gemeistert: ${label} · ${cats}` : `Deck gemeistert: ${label}`);
+            earned.push(`Deck gemeistert: ${deckLabel(d)}`);
         }
     }
     if (earned.length > 0) saveProgressData();
@@ -6890,36 +7019,14 @@ function checkAchievements() {
 }
 
 /**
- * Render the gamification line on the completion screen: Lernstand gain, new
- * mastery milestones, and personal-best — all framed as progress, not streaks.
- * @param {{percent:number, total:number}} knowledge
+ * What was special in this round: a mastered deck, a personal best. The gain in
+ * Lernstand has its own place above.
  */
-function renderFeedbackGamification(knowledge) {
-    let el = document.querySelector('#feedback-gamification');
-    if (!el) {
-        el = document.createElement('div');
-        el.id = 'feedback-gamification';
-        el.className = 'feedback-gamification';
-        (document.querySelector('#feedback-calibration') ?? finalScoreElement.parentElement).after(
-            el
-        );
-    }
-
+function renderFeedbackGamification() {
+    const el = document.querySelector('#feedback-gamification');
     const parts = [];
-    // From 0 the gain only repeats the Lernstand line above, so it shows from
-    // the second session on.
-    if (knowledge.total > 0 && sessionStartLernstand > 0) {
-        const delta = knowledge.percent - sessionStartLernstand;
-        if (delta > 0) {
-            parts.push(
-                `<span class="gam-badge gam-up">+${delta} % Lernstand in dieser Sitzung</span>`
-            );
-        }
-    }
-
     const earned = checkAchievements();
-    for (const m of earned)
-        parts.push(`<span class="gam-badge gam-master">${sanitizeHTML(m)}</span>`);
+    for (const m of earned) parts.push(`<span class="gam-badge">${sanitizeHTML(m)}</span>`);
 
     const totalAnswered = correctCount + incorrectCount;
     const pct = totalAnswered > 0 ? Math.round((correctCount / totalAnswered) * 100) : 0;
@@ -6929,7 +7036,7 @@ function renderFeedbackGamification(knowledge) {
         saveProgressData();
         // The first round ever beats nothing; only a real record is news.
         if (previousBest > 0) {
-            parts.push(`<span class="gam-badge gam-best">Neue Bestleistung: ${pct} %</span>`);
+            parts.push(`<span class="gam-badge">Neue Bestleistung: ${pct} %</span>`);
         }
     }
 
@@ -6950,37 +7057,30 @@ function renderFeedbackGamification(knowledge) {
 }
 
 /**
- * Compact summary strip shown above the deck list on the menu: overall
- * Lernstand, due count, mastered ratio, calibration, plus a link to the
- * dedicated progress page.
+ * One line above the decks: the Lernstand, what is due, the way to the details.
  */
 function renderMenuSummary() {
     const el = document.querySelector('#menu-summary');
     if (!el) return;
     const allDecks = Object.keys(savedDecks);
-    // Shown whenever decks exist — it's the single entry to the Fortschritt hub
-    // (stats + card management), so it must be reachable even before studying.
     if (allDecks.length === 0) {
         el.classList.add('hidden');
         el.innerHTML = '';
         return;
     }
-    const overall = computeDeckKnowledge(allDecks);
-    const { mastered, total } = countMastered(allDecks);
-    const cal = computeCalibration();
-    const calStr = cal.percent === null ? '–' : `${cal.percent} %`;
+    const { percent, attempted } = computeDeckKnowledge(allDecks);
+    const facts =
+        attempted === 0
+            ? 'Noch nichts geübt'
+            : `<strong>${countDueCards()}</strong> fällig · Lernstand <strong>${percent} %</strong>`;
     el.innerHTML = `
-        <div class="menu-summary-stats">
-            <span class="menu-stat"><strong>${overall.percent} %</strong> Lernstand</span>
-            <span class="menu-stat"><strong>${countDueCards()}</strong> fällig</span>
-            <span class="menu-stat"><strong>${mastered}/${total}</strong> gemeistert</span>
-            <span class="menu-stat"><strong>${calStr}</strong> Treffsicherheit</span>
-        </div>
-        <button class="btn btn-soft" id="open-progress">Fortschritt ansehen →</button>
+        <p>${facts}</p>
+        <button type="button" class="push-quiet" id="open-progress">Fortschritt</button>
     `;
+    const button = el.querySelector('#open-progress');
+    button.prepend(globalThis.symbols.icon('bars', 18));
+    button.addEventListener('click', () => openProgressView('overview'));
     el.classList.remove('hidden');
-    const btn = el.querySelector('#open-progress');
-    if (btn) btn.addEventListener('click', () => openProgressView('overview'));
 }
 
 /**
@@ -6992,11 +7092,10 @@ function renderMenuSummary() {
 function openProgressView(tab = 'overview') {
     const savedDecksContainer = document.querySelector('#saved-decks-container');
     const uploadSection = document.querySelector('.upload-section');
-    const subtitle = document.querySelector('#app-subtitle');
     progressView.classList.remove('hidden');
     savedDecksContainer.classList.add('hidden');
     if (uploadSection) uploadSection.classList.add('hidden');
-    if (subtitle) subtitle.classList.add('hidden');
+    setHeader('Fortschritt');
     switchHubTab(tab);
 }
 
@@ -7021,48 +7120,30 @@ function switchHubTab(tab) {
 function closeProgressView() {
     const savedDecksContainer = document.querySelector('#saved-decks-container');
     const uploadSection = document.querySelector('.upload-section');
-    const subtitle = document.querySelector('#app-subtitle');
     progressView.classList.add('hidden');
     savedDecksContainer.classList.remove('hidden');
     if (uploadSection) uploadSection.classList.remove('hidden');
-    if (subtitle) subtitle.classList.remove('hidden');
+    setHeader('Lernkarten');
     displaySavedDecks(deckSearchInput.value);
 }
 
 /**
- * Scope selector for the progress dashboard: a wrapping row of chips that
- * switch the stats between the whole library ("Gesamt") and a single deck
- * (one imported ZIP = one topic). Each chip carries a traffic-light dot and its
- * Lernstand in numbers (the dot alone is lost on red-green colour-blind
- * students, and a title tooltip never shows on a phone), so the selector
- * doubles as an at-a-glance per-deck overview.
- * @param {Array<{key:string,title:string,decks:string[]}>} topics
+ * Choose whose progress is shown: everything, or one deck.
+ * @param {Array<object>} topics
  * @param {string} activeKey
- * @returns {string} HTML
+ * @returns {string} trusted markup
  */
 function progressScopeSelector(topics, activeKey) {
-    const chip = (key, label, percent, attempted, target = MASTERY_TARGET) => {
+    if (topics.length < 2) return '';
+    const chip = (key, label) => {
         const active = key === activeKey;
-        const dotLevel = attempted > 0 ? levelClass(percent, target) : 'none';
-        const pct = attempted > 0 ? ` ${percent} %` : '';
-        const safeLabel = sanitizeHTML(label);
-        // sanitizeHTML encodes <>& but not quotes, so harden the attribute too.
-        const titleAttr = `${safeLabel}${pct}`.replaceAll('"', '&quot;');
         return `<button type="button" class="scope-chip${active ? ' active' : ''}"
-            role="tab" aria-selected="${active}" data-scope="${encodeURIComponent(key)}"
-            title="${titleAttr}">
-            <span class="scope-dot scope-dot-${dotLevel}"></span>
-            <span class="scope-chip-label">${safeLabel}</span>
-            ${attempted > 0 ? `<span class="scope-chip-pct">${percent} %</span>` : ''}
+            role="tab" aria-selected="${active}" data-scope="${encodeURIComponent(key)}">
+            <span class="scope-chip-label">${sanitizeHTML(label)}</span>
         </button>`;
     };
-    const all = computeDeckKnowledge(Object.keys(savedDecks));
-    let chips = chip('__all__', 'Gesamt', all.percent, all.attempted);
-    for (const t of topics) {
-        const k = computeDeckKnowledge(t.decks);
-        chips += chip(t.key, t.title, k.percent, k.attempted, masteryTargetPercent(t.decks));
-    }
-    return `<div class="progress-scope" role="tablist" aria-label="Statistik nach Deck">${chips}</div>`;
+    const chips = [chip('__all__', 'Alle'), ...topics.map((t) => chip(t.key, t.title))];
+    return `<div class="progress-scope" role="tablist" aria-label="Fortschritt nach Deck">${chips.join('')}</div>`;
 }
 
 /**
@@ -7108,25 +7189,27 @@ function renderProgressView() {
             ? ''
             : `<p class="progress-scope-caption">${sanitizeHTML(activeTopic.subtitle)}</p>`;
 
+    const target = masteryTargetPercent(scopeDecks);
     content.innerHTML = `
         ${progressScopeSelector(topics, progressScopeKey)}
         ${scopeCaption}
-        <section class="progress-section progress-readiness">
-            ${progressRing(overall.percent, 'Lernstand erreicht', masteryTargetPercent(scopeDecks))}
-            <div class="readiness-side">
-                <div class="readiness-goal">Ziel: Lernstand ${masteryTargetPercent(scopeDecks)} % – dann „sitzt“ der Stoff.</div>
-                <div class="readiness-facts">${overall.attempted} von ${overall.total} Karten geübt · ${countDueCards(srScope)} fällig</div>
-                ${progressExam(scopeDecks, isAll)}
+        <section class="progress-section">
+            <div class="goal-head">
+                <h2>Lernstand</h2>
+                <p class="goal-now">${overall.percent} %</p>
             </div>
+            ${goalBarHTML(overall.percent, target)}
+            <p>${overall.attempted} von ${overall.total} Karten geübt, ${countDueCards(srScope)} fällig</p>
+            ${progressExam(scopeDecks, isAll)}
         </section>
-        <section class="progress-section"><h4>Lernstand-Verlauf</h4>${progressTrend(trendPoints)}</section>
-        <section class="progress-section"><h4>Selbsteinschätzung</h4>${progressReliability(cal)}</section>
-        <section class="progress-section"><h4>Abdeckung &amp; Beherrschung</h4>${progressCoverage(scopeDecks)}</section>
-        <section class="progress-section"><h4>Wiederholungs-Stufen</h4>${buildLadderDistributionHTML(srScope)}</section>
-        <section class="progress-section"><h4>Schwachstellen</h4>${progressWeakSpots(scopeDecks)}</section>
-        <section class="progress-section"><h4>Erfolge</h4>${progressAchievements(cal, srScope)}</section>
-        <section class="progress-section"><h4>Sitzungen</h4>${progressSessions(srScope)}</section>
+        <section class="progress-section"><h2>Lernstand nach jeder Runde</h2>${progressTrend(trendPoints, target)}</section>
+        <section class="progress-section"><h2>So fest sitzen deine Karten</h2><div id="progress-levels"></div></section>
+        <section class="progress-section"><h2>Das wackelt am meisten</h2>${progressWeakSpots(scopeDecks)}</section>
+        <section class="progress-section"><h2>Selbsteinschätzung</h2>${progressReliability(cal)}</section>
+        <section class="progress-section"><h2>Erfolge</h2>${progressAchievements(cal, srScope)}</section>
+        <section class="progress-section"><h2>Letzte Runden</h2>${progressSessions(srScope)}</section>
     `;
+    renderLevelList(content.querySelector('#progress-levels'), countLevels(cardKeysOf(scopeDecks)));
 
     const scopeBar = content.querySelector('.progress-scope');
     if (scopeBar) {
@@ -7158,135 +7241,133 @@ function renderProgressView() {
 }
 
 /**
- * A traffic-light level class from a 0–100 percentage. `target` is the % that
- * counts as fully mastered ("high") — 95 for identify sets, 80 otherwise.
+ * The bar of all cards with one line per level: sign, word, number.
+ * @param {HTMLElement} el
+ * @param {{levels: number[], fresh: number, total: number}} count
+ */
+function renderLevelList(el, count) {
+    const bar = document.createElement('div');
+    bar.className = 'level-bar';
+    drawLevelBar(bar, count);
+
+    const list = document.createElement('ul');
+    list.className = 'level-list';
+    const entry = (mark, word, n) => {
+        const item = document.createElement('li');
+        const wordEl = document.createElement('span');
+        wordEl.textContent = word;
+        const number = document.createElement('strong');
+        number.textContent = String(n);
+        item.append(mark, wordEl, number);
+        list.append(item);
+    };
+    for (const level of [3, 2, 1, 0]) {
+        entry(globalThis.symbols.levelMark(level, 24), LEVEL_WORDS[level], count.levels[level]);
+    }
+    const blank = document.createElement('span');
+    blank.className = 'level-new';
+    entry(blank, 'Noch neu', count.fresh);
+    el.append(bar, list);
+}
+
+/**
+ * The level that a share of knowledge stands for, e.g. of a whole topic.
  * @param {number} percent
  * @param {number} [target]
+ * @returns {0|1|2|3}
  */
-function levelClass(percent, target = MASTERY_TARGET) {
-    if (percent >= target) return 'high';
-    return percent >= 50 ? 'mid' : 'low';
+function percentLevel(percent, target = MASTERY_TARGET) {
+    if (percent >= target) return 3;
+    if (percent >= 60) return 2;
+    return percent >= 30 ? 1 : 0;
 }
 
 /**
- * Readiness ring (SVG donut + centered percentage).
- * @param percent
- * @param caption
- * @param target
+ * Lernstand after every round, towards the goal.
+ * @param {Array<{date: string, overallPercent: number}>} points
+ * @param {number} target - percent
+ * @returns {string} trusted markup
  */
-function progressRing(percent, caption, target = MASTERY_TARGET) {
-    const r = 46;
-    const circ = 2 * Math.PI * r;
-    const off = circ * (1 - Math.max(0, Math.min(100, percent)) / 100);
-    return `
-        <div class="progress-ring progress-ring-${levelClass(percent, target)}">
-            <svg viewBox="0 0 120 120" role="img" aria-label="${caption}: ${percent} Prozent">
-                <circle class="ring-track" cx="60" cy="60" r="${r}"></circle>
-                <circle class="ring-value" cx="60" cy="60" r="${r}"
-                    stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"
-                    transform="rotate(-90 60 60)"></circle>
-                <text x="60" y="60" class="ring-text">${percent}%</text>
-            </svg>
-            <div class="progress-ring-caption">${caption}</div>
-        </div>`;
-}
-
-/**
- * Lernstand-over-time line chart from the daily snapshots.
- * @param points
- */
-function progressTrend(points) {
+function progressTrend(points, target) {
     if (points.length < 2) {
-        return '<p class="progress-empty">Nach deiner zweiten Lernsitzung wächst hier deine Kurve.</p>';
+        return '<p class="progress-empty">Nach deiner zweiten Runde wächst hier deine Kurve.</p>';
     }
-    const w = 320;
-    const h = 90;
-    const pad = 6;
     const n = points.length;
-    const x = (i) => pad + (i * (w - 2 * pad)) / (n - 1);
-    const y = (v) => h - pad - (v / 100) * (h - 2 * pad);
+    const x = (i) => (i * 100) / (n - 1);
     const line = points
-        .map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(p.overallPercent).toFixed(1)}`)
+        .map(
+            (p, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(2)},${(100 - trendValue(p)).toFixed(1)}`
+        )
         .join(' ');
-    const area = `${line} L${x(n - 1).toFixed(1)},${(h - pad).toFixed(1)} L${x(0).toFixed(1)},${(h - pad).toFixed(1)} Z`;
-    const last = points.at(-1);
-    // Markers are HTML, overlaid on the chart, not SVG <circle>s: the chart uses
-    // preserveAspectRatio="none" to stretch the line to full width, which would
-    // squash SVG circles into ovals. HTML dots stay perfectly round at any width.
-    // x → left%; y → top px (the SVG is a fixed 90px tall == the viewBox height,
-    // so vertical user-units map 1:1 to pixels).
-    const dots = points
-        .map((p, i) => {
-            const isLast = i === n - 1;
-            const leftPct = ((x(i) / w) * 100).toFixed(2);
-            const topPx = y(p.overallPercent).toFixed(1);
-            // sanitizeHTML leaves quotes alone, so it is not enough inside an
-            // attribute — build the title from escaped parts only.
-            const title = `${sanitizeHTML(String(p.date).slice(5)).replaceAll('"', '&quot;')} · ${Number(p.overallPercent) || 0} %`;
-            return `<span class="trend-dot${isLast ? ' trend-dot-last' : ''}" style="left:${leftPct}%;top:${topPx}px" title="${title}"></span>`;
-        })
-        .join('');
+    // Dots only while they stay apart; the line alone carries a long history.
+    const dots =
+        n > 16
+            ? ''
+            : points
+                  .map(
+                      (p, i) =>
+                          `<span class="trend-dot" style="left:${x(i).toFixed(2)}%;top:${100 - trendValue(p)}%" title="${trendDay(p)} ${trendValue(p)} %"></span>`
+                  )
+                  .join('');
+    const last = trendValue(points.at(-1));
     return `
-        <div class="progress-trend-wrap">
-            <svg class="progress-trend" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Lernstand-Verlauf">
-                <path class="trend-area" d="${area}"></path>
+        <div class="progress-trend-wrap" role="img" aria-label="Lernstand von ${trendValue(points[0])} auf ${last} Prozent, Ziel ${target} Prozent">
+            <div class="trend-goal" style="top:${100 - target}%"><span>Ziel ${target} %</span></div>
+            <svg class="progress-trend" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                 <path class="trend-line" d="${line}" vector-effect="non-scaling-stroke"></path>
             </svg>
             ${dots}
+            <span class="trend-last" style="top:${100 - last}%">${last} %</span>
         </div>
-        <div class="progress-trend-labels"><span>${sanitizeHTML(String(points[0].date).slice(5))}</span><span>zuletzt · ${Number(last.overallPercent) || 0} %</span></div>`;
+        <div class="progress-trend-labels"><span>${trendDay(points[0])}</span><span>${trendDay(points.at(-1))}</span></div>`;
 }
 
 /**
- * Confidence-vs-accuracy reliability chart (per confidence level).
- * @param cal
+ * @param {{overallPercent: number}} point
+ * @returns {number} 0–100
+ */
+function trendValue(point) {
+    return Math.max(0, Math.min(100, Number(point.overallPercent) || 0));
+}
+
+/**
+ * @param {{date: string}} point - ISO day
+ * @returns {string} e.g. "17.12."
+ */
+function trendDay(point) {
+    const [, month, day] = String(point.date).slice(0, 10).split('-');
+    return `${Number(day)}.${Number(month)}.`;
+}
+
+/**
+ * How often "Unsicher", "Mittel" and "Sicher" turned out right.
+ * @param {ReturnType<typeof computeCalibration>} cal
+ * @returns {string} trusted markup
  */
 function progressReliability(cal) {
     if (cal.pairs === 0) {
         return calibrationMode
-            ? '<p class="progress-empty">Tippe vor dem Aufdecken auf „Unsicher“, „Mittel“ oder „Sicher“ – dann erscheint hier, wie gut du dich selbst kennst.</p>'
-            : '<p class="progress-empty">Aktiviere „Selbsteinschätzung“ in der Deck-Auswahl und schätze vor dem Aufdecken ein – dann erscheint hier, wie gut du dich selbst kennst.</p>';
+            ? '<p class="progress-empty">Tippe vor dem Aufdecken auf „Unsicher“, „Mittel“ oder „Sicher“. Dann siehst du hier, wie gut du dich selbst kennst.</p>'
+            : '<p class="progress-empty">Schalte in der Deck-Auswahl die Frage „Wie sicher bist du?“ ein. Dann siehst du hier, wie gut du dich selbst kennst.</p>';
     }
     const labels = { 1: 'Unsicher', 2: 'Mittel', 3: 'Sicher' };
     const rows = cal.byLevel
         .filter((l) => l.count > 0)
         .map((l) => {
-            const acc = l.accuracy ?? 0;
+            const accuracy = l.accuracy ?? 0;
             return `<div class="reliability-row">
                 <span class="reliability-label">${labels[l.level]}</span>
-                <span class="reliability-bar"><span class="reliability-fill reliability-${levelClass(acc)}" style="width:${acc}%"></span></span>
-                <span class="reliability-val">${acc} % richtig <small>(${l.count})</small></span>
+                <span class="reliability-bar"><span class="reliability-fill" style="width:${accuracy}%"></span></span>
+                <span class="reliability-val">${accuracy} % richtig</span>
             </div>`;
         })
         .join('');
-    let verdict = 'noch wacklig';
-    if (cal.percent >= 80) verdict = 'gut kalibriert';
-    else if (cal.percent >= 60) verdict = 'ordentlich';
-    return `<div class="reliability-chart">${rows}</div>
-        <div class="reliability-summary">Treffsicherheit insgesamt: <strong>${cal.percent} %</strong> · ${verdict}</div>`;
-}
-
-/**
- * Coverage vs. mastery stacked bar across all cards.
- * @param allDecks
- */
-function progressCoverage(allDecks) {
-    const { mastered, attempted, total } = countMastered(allDecks);
-    if (total === 0) return '<p class="progress-empty">Noch keine Karten vorhanden.</p>';
-    const m = (mastered / total) * 100;
-    const p = ((attempted - mastered) / total) * 100;
-    const u = 100 - m - p;
-    return `
-        <div class="coverage-bar">
-            ${m > 0 ? `<span class="coverage-seg coverage-mastered" style="width:${m}%"></span>` : ''}
-            ${p > 0 ? `<span class="coverage-seg coverage-practiced" style="width:${p}%"></span>` : ''}
-            ${u > 0 ? `<span class="coverage-seg coverage-untouched" style="width:${u}%"></span>` : ''}
-        </div>
-        <div class="coverage-legend">
-            <span class="lg lg-mastered">Gemeistert ${mastered}</span>
-            <span class="lg lg-practiced">Geübt ${attempted - mastered}</span>
-            <span class="lg lg-untouched">Ungeübt ${total - attempted}</span>
-        </div>`;
+    const sure = cal.byLevel[2];
+    const sentence =
+        sure.count >= 5
+            ? `<p class="reliability-summary">Wenn du „Sicher“ sagst, stimmt es in <strong>${Math.round((sure.accuracy ?? 0) / 10)} von 10</strong> Fällen.</p>`
+            : '';
+    return `${rows}${sentence}`;
 }
 
 /**
@@ -7365,13 +7446,13 @@ function progressWeakSpots(allDecks) {
         if (g.cat === '__uncategorized__') return manyTopics ? g.topic : 'Allgemein';
         return manyTopics ? `${g.topic} · ${g.cat}` : g.cat;
     };
-    const arr = groups.sort((a, b) => a.percent - b.percent).slice(0, 8);
+    const arr = groups.sort((a, b) => a.percent - b.percent).slice(0, 6);
     const rows = arr
         .map(
             (g) => `<div class="weakspot-row">
+            ${globalThis.symbols.levelMark(percentLevel(g.percent, masteryTargetPercent(g.decks)), 24).outerHTML}
             <span class="weakspot-name">${sanitizeHTML(label(g))}</span>
-            <span class="weakspot-bar"><span class="weakspot-fill weakspot-${levelClass(g.percent, masteryTargetPercent(g.decks))}" style="width:${g.percent}%"></span></span>
-            <span class="weakspot-val">${g.percent} %</span>
+            <strong>${g.percent} %</strong>
         </div>`
         )
         .join('');
@@ -7385,33 +7466,9 @@ function progressWeakSpots(allDecks) {
     else if (weakest.length === 1) btnLabel = 'Schwächste Kategorie üben';
     const btn =
         weakest.length > 0
-            ? `<button class="btn btn-primary" id="study-weakest" data-groups="${encodeURIComponent(JSON.stringify(weakest))}">${btnLabel}</button>`
+            ? `<button type="button" class="push" id="study-weakest" data-groups="${encodeURIComponent(JSON.stringify(weakest))}">${btnLabel}</button>`
             : '';
     return `<div class="weakspot-list">${rows}</div>${btn}`;
-}
-
-/**
- * Comma-joined category list for a deck (the JSON file), so a mastery pill can
- * name what was actually learned — a deck is usually one file inside a larger
- * topic, not the whole subject. Uncategorized cards fall under "Allgemein".
- * @param {string} deckName
- * @returns {string}
- */
-function deckCategoriesLabel(deckName) {
-    const deck = savedDecks[deckName];
-    if (!deck || !Array.isArray(deck.cards)) return '';
-    const cats = new Set();
-    for (const card of deck.cards) {
-        if (Array.isArray(card.categories) && card.categories.length > 0) {
-            for (const cat of card.categories) cats.add(cat);
-        } else {
-            cats.add('__uncategorized__');
-        }
-    }
-    return [...cats]
-        .map((c) => (c === '__uncategorized__' ? 'Allgemein' : c))
-        .sort((a, b) => a.localeCompare(b, 'de'))
-        .join(', ');
 }
 
 /**
@@ -7427,21 +7484,20 @@ function progressAchievements(cal, deckNames) {
     for (const d of Object.keys(achievements.deckMastered || {})) {
         if (!savedDecks[d]) continue;
         if (scoped && !scoped.has(d)) continue;
-        const label = [deckLabel(d), deckCategoriesLabel(d)].filter(Boolean).join(' · ');
-        badges.push(`<span class="achv achv-master">Gemeistert: ${sanitizeHTML(label)}</span>`);
+        badges.push(`<span class="achv">Gemeistert: ${sanitizeHTML(deckLabel(d))}</span>`);
     }
     if (!scoped) {
         if (cal.pairs >= 10 && cal.percent !== null && cal.percent >= 80) {
-            badges.push(`<span class="achv achv-cal">Gut kalibriert: ${cal.percent} %</span>`);
+            badges.push(`<span class="achv">Du schätzt dich gut ein: ${cal.percent} %</span>`);
         }
         if (achievements.bestSessionScore > 0) {
             badges.push(
-                `<span class="achv achv-best">Bestleistung: ${achievements.bestSessionScore} %</span>`
+                `<span class="achv">Beste Runde: ${achievements.bestSessionScore} % richtig</span>`
             );
         }
     }
     if (badges.length === 0) {
-        return '<p class="progress-empty">Noch keine Erfolge – meistere ein Deck (Lernstand ≥ 80 %).</p>';
+        return `<p class="progress-empty">Dein erster Erfolg: ein Deck mit Lernstand ${MASTERY_TARGET} %.</p>`;
     }
     return `<div class="achv-list">${badges.join('')}</div>`;
 }
@@ -7458,7 +7514,7 @@ function progressSessions(deckNames) {
         sessions = sessions.filter((s) => (s.deckNames || []).some((d) => scoped.has(d)));
     }
     if (sessions.length === 0) {
-        return '<p class="progress-empty">Noch keine abgeschlossenen Sitzungen.</p>';
+        return '<p class="progress-empty">Noch keine Runde bis zum Ende gespielt.</p>';
     }
     const confLabels = ['', 'niedrig', 'mittel', 'hoch'];
     const rows = sessions
@@ -7541,39 +7597,6 @@ function daysUntil(isoDay) {
 }
 
 /**
- * Average per-deck Lernstand series from the snapshots, for menu sparklines.
- * @param deckNames
- */
-function deckTrendSeries(deckNames) {
-    const series = [];
-    for (const snap of lernstandHistory) {
-        const vals = deckNames.map((d) => snap.perDeck?.[d]).filter((v) => typeof v === 'number');
-        if (vals.length > 0) series.push(vals.reduce((a, b) => a + b, 0) / vals.length);
-    }
-    return series;
-}
-
-/**
- * Tiny inline sparkline element from a series of percentages (null if too short).
- * @param values
- */
-function buildSparkline(values) {
-    if (values.length < 2) return null;
-    const w = 48;
-    const h = 16;
-    const n = values.length;
-    const x = (i) => (i * w) / (n - 1);
-    const y = (v) => h - 1 - (v / 100) * (h - 2);
-    const line = values
-        .map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(v).toFixed(1)}`)
-        .join(' ');
-    const span = document.createElement('span');
-    span.className = 'deck-sparkline';
-    span.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${line}" vector-effect="non-scaling-stroke"></path></svg>`;
-    return span;
-}
-
-/**
  * Start a focused session on the cards of the given categories (the weak-spot
  * drill-in). A card in two of them is asked once.
  * @param {Array<{decks: string[], cat: string}>} groups
@@ -7612,6 +7635,9 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         projectSR,
         cardKnowledge,
+        cardLevel,
+        percentLevel,
+        plainExplanation,
         scoreMultipleChoice,
         normalizeAnswer,
         textAnswersAccepted,

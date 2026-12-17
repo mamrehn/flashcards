@@ -180,7 +180,11 @@ test('a library import shows up as imported and stays selected after a reload', 
 
     // Deleting the deck in the study app clears that badge again.
     await page.goto('/cards.html');
-    await page.locator('.topic-toggle', { hasText: 'Allgemeinwissen' }).click();
+    // The only deck is open already: its topics and tools are in sight.
+    await expect(page.locator('.topic-toggle', { hasText: 'Allgemeinwissen' })).toHaveAttribute(
+        'aria-expanded',
+        'true'
+    );
     await page.getByRole('button', { name: /Deck löschen/ }).click();
     await page.click('.ui-modal-confirm');
     await page.goto('/library.html');
@@ -277,17 +281,105 @@ test('multiple choice: tapping the option text toggles it exactly once', async (
     await page.click('#show-answer');
     // Outcome in words; the explanations are opt-in behind one toggle.
     await expect(page.locator('#answer-verdict')).toContainText('Teilweise richtig');
+    await expect(page.locator('#answer-verdict')).toContainText('1 von 2 gefunden');
     const back = page.locator('#options-container-back');
-    await expect(back.locator('.mc-missed .option-status')).toHaveText('! fehlte');
+    await expect(back.locator('.mc-missed .option-status')).toHaveText('hat gefehlt');
     const explanation = back.locator('.mc-missed .option-explanation');
     const toggle = page.locator('#mc-explanations-toggle');
     await expect(explanation).toBeHidden();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toContainText('Warum auch 7?');
     await toggle.click();
     await expect(explanation).toHaveText('7 ist nur durch 1 und 7 teilbar.');
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(toggle).toContainText('Erklärungen ausblenden');
-    await expect(back.locator('.mc-correct-selected .option-status')).toHaveText('✓ richtig');
+    await expect(back.locator('.mc-correct-selected .option-status')).toHaveText('gefunden');
+});
+
+/** The number key shown on a matching tile. */
+const tileKey = (page, col, text) =>
+    page
+        .locator(`#matching-${col}-col .matching-item`, { hasText: text })
+        .evaluate((el) => el.dataset.key);
+
+test('a round by keyboard: answers, confidence, rating, and the card box at the end', async ({
+    device,
+}, testInfo) => {
+    const deck = testInfo.outputPath('three-types.json');
+    fs.writeFileSync(
+        deck,
+        JSON.stringify({
+            cards: [
+                {
+                    question: 'Was ist 1 Byte?',
+                    options: ['8 Bit', '4 Bit'],
+                    correct: [0],
+                    explanations: { 1: 'Falsch: 4 Bit sind ein Nibble.' },
+                },
+                {
+                    question: 'Ordne zu.',
+                    pairs: [
+                        { left: 'Read', right: 'GET' },
+                        { left: 'Create', right: 'POST' },
+                    ],
+                },
+                { question: 'Wofür steht LAN?', answer: 'Local Area Network' },
+            ],
+        })
+    );
+    const page = await device('cards', STATIC);
+    await page.goto('/cards.html');
+    await page.setInputFiles('#file-input', deck);
+
+    // The cards come shuffled, so each one is answered by what it is.
+    for (let n = 1; n <= 3; n++) {
+        await expect(page.locator('#cards-position')).toHaveText(String(n));
+        const question = await page.locator('#question-text').textContent();
+        if (question === 'Wofür steht LAN?') {
+            await page.fill('#user-answer-input', 'ein lokales Netz');
+            await page.keyboard.press('Enter');
+            await expect(page.locator('#recall-rating')).toBeVisible();
+            await page.keyboard.press('2'); // Schwer
+            continue;
+        }
+        await page.keyboard.press('s');
+        await expect(page.locator('.confidence-btn[data-confidence="3"]')).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
+        if (question === 'Ordne zu.') {
+            for (const term of ['Read', 'Create']) {
+                await page.keyboard.press(await tileKey(page, 'left', term));
+                await page.keyboard.press(
+                    await tileKey(page, 'right', term === 'Read' ? 'GET' : 'POST')
+                );
+            }
+            await page.keyboard.press('Space');
+            await expect(page.locator('.matching-result-pair.correct')).toHaveCount(2);
+            await expect(page.locator('#answer-verdict')).toContainText('Richtig');
+        } else {
+            const wrong = page.locator('#options-container .option-item', { hasText: '4 Bit' });
+            await page.keyboard.press((await wrong.locator('.key').textContent()).trim());
+            await page.keyboard.press('Space');
+            await expect(page.locator('#answer-verdict')).toContainText('Noch nicht richtig');
+            const toggle = page.locator('#mc-explanations-toggle');
+            await expect(toggle).toContainText('Warum nicht 4 Bit?');
+            await page.keyboard.press('e');
+            // The row already says it was wrong; the text does not repeat it.
+            await expect(page.locator('.mc-incorrect-selected .option-explanation')).toHaveText(
+                '4 Bit sind ein Nibble.'
+            );
+        }
+        await page.locator('#next-card').focus();
+        await page.keyboard.press('Space');
+    }
+
+    await expect(page.locator('#feedback')).toBeVisible();
+    await expect(page.locator('#round-box')).toHaveAttribute(
+        'aria-label',
+        'Karteikasten mit 3 Karten: Üben 1, Wackelt 1, Fast 0, Sitzt 1'
+    );
+    await expect(page.locator('#round-lead')).toContainText('1 von 3 Karten sitzen');
 });
 
 test('progress of a deleted deck is neither due nor practised; titles, not file names', async ({
@@ -333,7 +425,7 @@ test('progress of a deleted deck is neither due nor practised; titles, not file 
         await expect(page.locator('#start-selected-buckets')).toHaveText('1 Karte üben');
         await page.click('#start-selected-buckets');
         await expect(page.locator('#question-text')).toHaveText('Hauptstadt von Frankreich?');
-        await expect(page.locator('#cards-remaining')).toHaveText('1');
+        await expect(page.locator('#cards-total')).toHaveText('1');
     });
 
     await test.step('Lesemodus is titled with the deck name, not its file name', async () => {

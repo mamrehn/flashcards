@@ -12,6 +12,9 @@ const assert = require('node:assert/strict');
 const {
     projectSR,
     cardKnowledge,
+    cardLevel,
+    percentLevel,
+    plainExplanation,
     scoreMultipleChoice,
     normalizeAnswer,
     textAnswersAccepted,
@@ -167,6 +170,36 @@ test('validateCards: keeps valid shapes, drops invalid, then de-duplicates', () 
     const questions = result.map((c) => c.question).sort();
     assert.deepEqual(questions, ['MC', 'Text']);
     assert.equal(result.find((c) => c.question === 'Text').answer, 'A2');
+});
+
+test('cardLevel: one scale for the round bar, the card box and "x von y sitzen"', () => {
+    // What a single answer does, from the ladder step it leads to (projectSR).
+    const after = (score) => cardLevel({ history: [score], step: projectSR(0, score).step });
+    assert.equal(after(0), 0, 'Nochmal → Üben');
+    assert.equal(after(0.6), 1, 'Schwer → Wackelt');
+    assert.equal(after(0.85), 2, 'Gut → Fast');
+    assert.equal(after(1), 3, 'Einfach or right → Sitzt');
+
+    assert.equal(cardLevel({ history: [0, 1], step: 2 }), 2, 'wrong before, right now → Fast');
+    assert.equal(cardLevel({ history: [1, 1, 0], step: 0 }), 0, 'wrong now → Üben');
+    assert.equal(cardLevel({ history: [] }), null, 'never practised');
+    assert.equal(cardLevel(), null);
+});
+
+test('percentLevel: the goal is the border to "sitzt"', () => {
+    assert.deepEqual(
+        [0, 29, 30, 59, 60, 84, 85].map((p) => percentLevel(p)),
+        [0, 0, 1, 1, 2, 2, 3]
+    );
+});
+
+test('plainExplanation: drops a leading verdict, the row shows it already', () => {
+    assert.equal(plainExplanation('Falsch: das ist Layer 2.'), 'Das ist Layer 2.');
+    assert.equal(plainExplanation('Richtig – 48 Bit.'), '48 Bit.');
+    assert.equal(
+        plainExplanation('Richtige Maske, falsches Netz.'),
+        'Richtige Maske, falsches Netz.'
+    );
 });
 
 test('cardKnowledge: empty history is zero, strong history is high', () => {

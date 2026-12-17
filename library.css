@@ -464,25 +464,19 @@ body {
 
 [data-type='mc'] {
     background: var(--type-mc);
-    color: #fff;
+    color: var(--on-type-mc);
 }
 [data-type='text'] {
     background: var(--type-text);
-    color: #fff;
+    color: var(--on-type-text);
 }
 [data-type='match'] {
     background: var(--type-match);
-    color: #1f2328;
+    color: var(--on-type-match);
 }
 [data-type='other'] {
     background: var(--type-other);
-    color: #1f2328;
-}
-[data-theme='dark'] :is([data-type='mc'], [data-type='text']) {
-    color: #10202f;
-}
-[data-theme='dark'] [data-type='other'] {
-    color: #fff;
+    color: var(--on-type-other);
 }
 
 .topic-bars {

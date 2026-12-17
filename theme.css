@@ -103,9 +103,13 @@
 
     /* Card types. */
     --type-mc: #17396a;
-    --type-text: #4c82c9;
+    --type-text: #3f74ba;
     --type-match: #8fb6e8;
     --type-other: #c9d3df;
+    --on-type-mc: #ffffff;
+    --on-type-text: #ffffff;
+    --on-type-match: #1f2328;
+    --on-type-other: #1f2328;
 
     /* Mode "neutral" (start page, library): paper, blue buttons. */
     --mode: #2b62a8;
@@ -176,6 +180,10 @@
     --type-text: #8fb6e8;
     --type-match: #c5daf5;
     --type-other: #55616e;
+    --on-type-mc: #10202f;
+    --on-type-text: #10202f;
+    --on-type-match: #10202f;
+    --on-type-other: #ffffff;
 
     --mode: #8db6e6;
     --mode-edge: #5d88c0;
@@ -366,8 +374,10 @@ svg.icon {
     -webkit-tap-highlight-color: transparent;
 }
 
-.push:hover:not(:disabled) {
-    filter: brightness(1.08);
+@media (hover: hover) {
+    .push:hover:not(:disabled) {
+        filter: brightness(1.08);
+    }
 }
 
 .push:active:not(:disabled) {
@@ -404,8 +414,10 @@ svg.icon {
     cursor: pointer;
 }
 
-.push-quiet:hover:not(:disabled) {
-    border-color: var(--ink);
+@media (hover: hover) {
+    .push-quiet:hover:not(:disabled) {
+        border-color: var(--ink);
+    }
 }
 
 :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {

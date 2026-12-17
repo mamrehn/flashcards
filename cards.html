@@ -1,19 +1,22 @@
 <!doctype html>
-<html lang="de">
+<html lang="de" class="mode-solo">
     <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+        />
         <meta
             http-equiv="Content-Security-Policy"
             content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self';"
         />
         <meta name="referrer" content="no-referrer" />
-        <meta name="theme-color" content="#3498db" />
+        <meta name="theme-color" content="#dfe9f6" />
         <link rel="manifest" href="manifest.json" />
         <link
             rel="icon"
             type="image/svg+xml"
-            href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%233498db'/><rect x='12' y='6' width='15' height='20' rx='2.6' fill='%23fff' opacity='.5'/><rect x='5.5' y='8' width='15' height='20' rx='2.6' fill='%23fff'/><rect x='8.6' y='13' width='9' height='1.9' rx='.95' fill='%233498db'/><rect x='8.6' y='17' width='6.6' height='1.9' rx='.95' fill='%233498db'/></svg>"
+            href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232b62a8'/><rect x='12' y='6' width='15' height='20' rx='2.6' fill='%23fff' opacity='.5'/><rect x='5.5' y='8' width='15' height='20' rx='2.6' fill='%23fff'/><rect x='8.6' y='13' width='9' height='1.9' rx='.95' fill='%232b62a8'/><rect x='8.6' y='17' width='6.6' height='1.9' rx='.95' fill='%232b62a8'/></svg>"
         />
 
         <title>Lernkarten App</title>
@@ -21,27 +24,65 @@
         <script src="theme.js"></script>
         <script src="logger.js"></script>
         <script src="sanitize.js"></script>
+        <script src="icons.js"></script>
         <script src="ui-dialog.js"></script>
         <link rel="stylesheet" href="cards.css" />
     </head>
     <body>
         <div class="container">
-            <div class="header">
+            <header class="header">
                 <a
                     href="index.html"
                     class="back-link"
                     title="Zur Startseite"
                     aria-label="Zur Startseite"
-                    >←</a
-                >
-                <div class="header-content">
-                    <h1 id="app-title">Lernkarten</h1>
-                    <p id="app-subtitle">
-                        Importiere neue Lernkarten oder wähle ein gespeichertes Deck
-                    </p>
+                    ><i data-icon="back"></i
+                ></a>
+                <span id="deck-sign" class="deck-sign"></span>
+                <h1 id="app-title">Lernkarten</h1>
+                <p id="round-position" class="round-position">
+                    <span id="cards-position">1</span> von <span id="cards-total">1</span>
+                </p>
+                <div id="keyboard-hints" class="keyboard-hints">
+                    <button type="button" class="keyboard-hints-toggle" aria-expanded="false">
+                        Tasten <kbd class="key">?</kbd>
+                    </button>
+                    <dl class="keyboard-hints-panel hidden">
+                        <div>
+                            <dt><kbd class="key">Leertaste</kbd></dt>
+                            <dd>zeigen, weiter</dd>
+                        </div>
+                        <div>
+                            <dt><kbd class="key">1</kbd> bis <kbd class="key">9</kbd></dt>
+                            <dd>Antworten ankreuzen, zuordnen</dd>
+                        </div>
+                        <div>
+                            <dt>
+                                <kbd class="key">U</kbd> <kbd class="key">M</kbd>
+                                <kbd class="key">S</kbd>
+                            </dt>
+                            <dd>wie sicher?</dd>
+                        </div>
+                        <div>
+                            <dt><kbd class="key">1</kbd> bis <kbd class="key">4</kbd></dt>
+                            <dd>bewerten</dd>
+                        </div>
+                        <div>
+                            <dt><kbd class="key">E</kbd></dt>
+                            <dd>Erklärung</dd>
+                        </div>
+                        <div>
+                            <dt><kbd class="key">⌫</kbd></dt>
+                            <dd>rückgängig</dd>
+                        </div>
+                        <div>
+                            <dt><kbd class="key">?</kbd></dt>
+                            <dd>diese Hilfe</dd>
+                        </div>
+                    </dl>
                 </div>
                 <div data-theme-toggle-slot></div>
-            </div>
+            </header>
 
             <div id="file-input-container">
                 <div class="upload-section">
@@ -69,13 +110,11 @@
                         tabindex="0"
                         aria-label="Lernkarten oder Backup importieren"
                     >
-                        <div class="drop-zone-content">
-                            <span class="drop-zone-icon" aria-hidden="true">📂</span>
-                            <span class="drop-zone-text">Lernkarten oder Backup importieren</span>
-                            <span class="drop-zone-hint"
-                                >Datei auswählen oder hierher ziehen — .json, .zip oder Backup</span
-                            >
-                        </div>
+                        <i data-icon="upload" data-size="32"></i>
+                        <span class="drop-zone-text">Lernkarten oder Backup importieren</span>
+                        <span class="drop-zone-hint"
+                            >Datei auswählen oder hierher ziehen: .json, .zip oder Backup</span
+                        >
                     </div>
                 </div>
 
@@ -84,12 +123,12 @@
                         <!-- Quick progress summary rendered dynamically -->
                     </div>
                     <div class="saved-decks-header">
-                        <h3 class="section-title">Meine Decks</h3>
+                        <h2>Was willst du üben?</h2>
                         <span class="select-actions">
                             <button
                                 type="button"
                                 id="select-all-decks"
-                                class="btn btn-soft btn-sm"
+                                class="link-btn"
                                 title="Alle Decks auswählen"
                             >
                                 Alle
@@ -97,7 +136,7 @@
                             <button
                                 type="button"
                                 id="deselect-all-decks"
-                                class="btn btn-soft btn-sm"
+                                class="link-btn"
                                 title="Auswahl aufheben"
                             >
                                 Keine
@@ -106,15 +145,17 @@
                     </div>
                     <div class="deck-search-container">
                         <label for="deck-search" class="sr-only">Decks durchsuchen</label>
+                        <i data-icon="search" data-size="20"></i>
                         <input
                             type="search"
                             id="deck-search"
                             class="deck-search-input"
-                            placeholder="🔍 Decks durchsuchen..."
+                            placeholder="Deck oder Thema suchen"
                             enterkeyhint="search"
                             autocomplete="off"
                         />
                     </div>
+                    <p id="type-legend" class="type-legend" hidden></p>
 
                     <div id="saved-decks">
                         <!-- Saved decks will be dynamically inserted here -->
@@ -124,11 +165,11 @@
                          the start button stays in reach while scrolling a long list. -->
                     <div id="deck-selection-controls" class="deck-action-bar">
                         <div class="start-actions">
-                            <button id="start-selected-decks" class="btn btn-primary" disabled>
+                            <button type="button" id="start-selected-decks" class="push" disabled>
                                 Lernen starten
                             </button>
-                            <button id="read-mode-btn" class="btn btn-soft" disabled>
-                                📖 Lesen
+                            <button type="button" id="read-mode-btn" class="push-quiet" disabled>
+                                Lesen
                             </button>
                         </div>
                         <!-- A setting for the session about to start, so it lives with
@@ -139,42 +180,46 @@
                             title="Schätze vor dem Aufdecken ein, wie sicher du dir bist. Die App zeigt dir danach, wie gut deine Einschätzung mit dem Ergebnis übereinstimmt."
                         >
                             <input type="checkbox" id="calibration-mode" />
-                            Selbsteinschätzung vor dem Aufdecken
+                            Vorher fragen: Wie sicher bist du?
                         </label>
                     </div>
 
-                    <div class="picker-footer">
-                        <button type="button" class="btn btn-soft btn-sm" id="import-file-btn">
-                            📂 Datei importieren
-                        </button>
-                        <button
-                            type="button"
-                            class="btn btn-soft btn-sm"
-                            id="export-backup-btn"
-                            title="Alle Decks, Lernfortschritt und Einstellungen als Backup-Datei speichern"
-                        >
-                            💾 Backup exportieren
-                        </button>
-                        <button
-                            type="button"
-                            class="btn btn-soft btn-sm"
-                            id="import-backup-btn"
-                            title="Backup-Datei wiederherstellen"
-                        >
-                            Backup wiederherstellen
-                        </button>
-                        <button
-                            type="button"
-                            class="json-toggle"
-                            aria-expanded="false"
-                            aria-controls="sample-json"
-                            onclick="toggleJsonSample()"
-                        >
-                            JSON-Format Beispiel
-                        </button>
-                    </div>
-                    <div id="sample-json" class="hidden">
-                        <pre><code>{
+                    <details class="picker-footer">
+                        <summary>
+                            Dateien und Backup <i data-icon="down" data-size="18"></i>
+                        </summary>
+                        <div class="picker-footer-actions">
+                            <button type="button" class="push-quiet" id="import-file-btn">
+                                <i data-icon="upload" data-size="18"></i> Datei importieren
+                            </button>
+                            <button
+                                type="button"
+                                class="push-quiet"
+                                id="export-backup-btn"
+                                title="Alle Decks, Lernfortschritt und Einstellungen als Backup-Datei speichern"
+                            >
+                                <i data-icon="save" data-size="18"></i> Backup speichern
+                            </button>
+                            <button
+                                type="button"
+                                class="push-quiet"
+                                id="import-backup-btn"
+                                title="Backup-Datei wiederherstellen"
+                            >
+                                <i data-icon="undo" data-size="18"></i> Backup zurückholen
+                            </button>
+                            <button
+                                type="button"
+                                class="link-btn json-toggle"
+                                aria-expanded="false"
+                                aria-controls="sample-json"
+                                onclick="toggleJsonSample()"
+                            >
+                                Beispiel für eine eigene Datei
+                            </button>
+                        </div>
+                        <div id="sample-json" class="hidden">
+                            <pre><code>{
   "cards": [
     {
       "categories": ["Geografie", "Politik"],
@@ -202,12 +247,14 @@
     }
   ]
 }</code></pre>
-                    </div>
+                        </div>
+                    </details>
                 </div>
 
                 <div id="progress-view" class="hidden">
                     <div class="hub-tabs" role="tablist" aria-label="Fortschritt und Verwaltung">
                         <button
+                            type="button"
                             class="hub-tab active"
                             data-tab="overview"
                             role="tab"
@@ -215,7 +262,13 @@
                         >
                             Übersicht
                         </button>
-                        <button class="hub-tab" data-tab="manage" role="tab" aria-selected="false">
+                        <button
+                            type="button"
+                            class="hub-tab"
+                            data-tab="manage"
+                            role="tab"
+                            aria-selected="false"
+                        >
                             Karten verwalten
                         </button>
                     </div>
@@ -232,7 +285,7 @@
                             tippe auf eine Stufe, um ihre Karten zu sehen.
                         </p>
                         <div id="sr-bucket-selection-controls">
-                            <button id="start-selected-buckets" class="btn btn-primary" disabled>
+                            <button type="button" id="start-selected-buckets" class="push" disabled>
                                 Ausgewählte Stufen üben
                             </button>
                             <div class="sr-bucket-utility">
@@ -248,7 +301,7 @@
                                     class="link-btn"
                                     title="Entfernt Lernfortschritt von gelöschten Decks oder geänderten Fragen"
                                 >
-                                    🧹 Aufräumen
+                                    Aufräumen
                                 </button>
                             </div>
                         </div>
@@ -260,91 +313,17 @@
                 </div>
             </div>
 
-            <div id="app-content" class="hidden">
-                <div class="session-bar">
-                    <div
-                        class="progress-bar"
-                        role="progressbar"
-                        aria-label="Fortschritt"
-                        aria-valuemin="0"
-                        aria-valuemax="100"
-                        aria-valuenow="0"
-                    >
-                        <div class="progress" id="progress-bar"></div>
-                    </div>
-                    <p id="session-note" class="session-note" hidden></p>
-                    <div class="session-bar-row">
-                        <div
-                            class="stats"
-                            aria-live="polite"
-                            aria-label="Lernfortschritt dieser Sitzung"
-                        >
-                            <div class="stat-item stat-progress">
-                                <span class="stat-value" id="cards-completed">0</span>
-                                <span class="stat-label">erledigt ·</span>
-                                <span class="stat-value" id="cards-remaining">0</span>
-                                <span class="stat-label">übrig</span>
-                            </div>
-                            <div
-                                class="stat-item stat-correct"
-                                title="Richtig (Teilpunkte zählen anteilig)"
-                            >
-                                <span class="stat-icon" aria-hidden="true">✓</span>
-                                <span class="stat-value" id="correct-count">0</span>
-                                <span class="sr-only">richtig</span>
-                            </div>
-                            <div
-                                class="stat-item stat-incorrect"
-                                title="Falsch (Teilpunkte zählen anteilig)"
-                            >
-                                <span class="stat-icon" aria-hidden="true">✗</span>
-                                <span class="stat-value" id="incorrect-count">0</span>
-                                <span class="sr-only">falsch</span>
-                            </div>
-                        </div>
-                        <div id="keyboard-hints" class="keyboard-hints">
-                            <button
-                                class="keyboard-hints-toggle"
-                                aria-expanded="false"
-                                aria-label="Tastaturkürzel anzeigen"
-                                title="Tastaturkürzel (?)"
-                            >
-                                <span>&#x2328;</span>
-                            </button>
-                            <div class="keyboard-hints-panel hidden">
-                                <div class="keyboard-hints-title">Tastaturkürzel</div>
-                                <div class="keyboard-hint">
-                                    <kbd>Leertaste</kbd> Antwort zeigen / Weiter
-                                </div>
-                                <div class="keyboard-hint">
-                                    <kbd>1</kbd>–<kbd>9</kbd> MC-Option wählen
-                                </div>
-                                <div class="keyboard-hint">
-                                    <kbd>1</kbd>–<kbd>9</kbd> / <kbd>←</kbd><kbd>→</kbd> Name/Bild
-                                    wählen (Personen-Karten)
-                                </div>
-                                <div class="keyboard-hint">
-                                    <kbd>1</kbd>–<kbd>3</kbd> Sicherheit einschätzen (vor dem
-                                    Aufdecken)
-                                </div>
-                                <div class="keyboard-hint">
-                                    <kbd>1</kbd>–<kbd>4</kbd> Selbstbewertung (Textkarten)
-                                </div>
-                                <div class="keyboard-hint"><kbd>E</kbd> Erklärung ein/aus</div>
-                                <div class="keyboard-hint">
-                                    <kbd>⌫</kbd> Letzte Antwort rückgängig
-                                </div>
-                                <div class="keyboard-hint"><kbd>?</kbd> Diese Hilfe</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+            <main id="app-content" class="hidden">
+                <!-- The answered cards of this round, sorted by how well they sit;
+                     every card flies into its portion (cards.js: renderRoundBar). -->
+                <div id="round-bar" class="level-bar round-bar" role="img"></div>
+                <p id="session-note" class="session-note" hidden></p>
 
                 <div class="card-container" id="card-container">
                     <div class="card" id="flip-card">
                         <div class="card-front">
                             <div class="card-content">
-                                <div class="question" id="question-text">Frage erscheint hier</div>
+                                <h2 class="question" id="question-text">Frage erscheint hier</h2>
                                 <pre class="card-code hidden" id="question-code"></pre>
 
                                 <!-- Identify: profile image — shown above the input/choices so
@@ -354,20 +333,26 @@
                                 </div>
 
                                 <!-- Text input for standard questions -->
-                                <input
-                                    type="text"
-                                    class="user-answer-input"
-                                    id="user-answer-input"
-                                    placeholder="Deine Antwort …"
-                                    aria-label="Deine Antwort"
-                                    autocomplete="off"
-                                    autocorrect="off"
-                                    spellcheck="false"
-                                    enterkeyhint="done"
-                                />
+                                <div id="text-field" class="text-field">
+                                    <label for="user-answer-input">Deine Antwort</label>
+                                    <input
+                                        type="text"
+                                        class="user-answer-input"
+                                        id="user-answer-input"
+                                        autocomplete="off"
+                                        autocorrect="off"
+                                        spellcheck="false"
+                                        enterkeyhint="done"
+                                    />
+                                </div>
 
                                 <!-- Multiple choice options container -->
-                                <div id="options-container" class="options-container hidden">
+                                <div
+                                    id="options-container"
+                                    class="options-container hidden"
+                                    role="group"
+                                    aria-label="Antworten"
+                                >
                                     <!-- Options will be dynamically inserted here -->
                                 </div>
 
@@ -381,47 +366,10 @@
                                     <!-- Choice buttons inserted dynamically -->
                                 </div>
                             </div>
-                            <div
-                                id="confidence-prompt"
-                                class="confidence-prompt hidden"
-                                role="group"
-                                aria-label="Wie sicher bist du dir?"
-                            >
-                                <span class="confidence-prompt-label">Wie sicher bist du?</span>
-                                <button
-                                    type="button"
-                                    class="confidence-btn"
-                                    data-confidence="1"
-                                    aria-pressed="false"
-                                >
-                                    Unsicher
-                                </button>
-                                <button
-                                    type="button"
-                                    class="confidence-btn"
-                                    data-confidence="2"
-                                    aria-pressed="false"
-                                >
-                                    Mittel
-                                </button>
-                                <button
-                                    type="button"
-                                    class="confidence-btn"
-                                    data-confidence="3"
-                                    aria-pressed="false"
-                                >
-                                    Sicher
-                                </button>
-                            </div>
-                            <div class="controls">
-                                <button class="btn btn-primary" id="show-answer">
-                                    Antwort zeigen
-                                </button>
-                            </div>
                         </div>
                         <div class="card-back">
                             <div class="card-content">
-                                <div class="question" id="question-back">Frage erscheint hier</div>
+                                <p class="question-back" id="question-back">Frage erscheint hier</p>
                                 <pre class="card-code hidden" id="question-back-code"></pre>
                                 <div
                                     id="answer-verdict"
@@ -431,9 +379,9 @@
                                 <!-- Confidence vs. outcome, next to the result it refers to -->
                                 <p id="calibration-cue" class="calibration-cue" hidden></p>
 
-                                <!-- Multiple choice options container (for back side with feedback) -->
+                                <!-- Multiple choice: every option with its result -->
                                 <div id="options-container-back" class="options-container hidden">
-                                    <!-- Color-coded options will be cloned here -->
+                                    <!-- Filled by renderChoiceResult -->
                                 </div>
                                 <!-- Opt-in: per-option explanations stay folded until asked for -->
                                 <button
@@ -444,45 +392,34 @@
                                     aria-controls="options-container-back"
                                     hidden
                                 >
-                                    <span class="explanation-icon" aria-hidden="true">ℹ️</span>
-                                    <span class="explanation-label">Erklärungen anzeigen</span>
+                                    <i data-icon="bulb"></i>
+                                    <span class="explanation-label">Erklärungen</span>
+                                    <kbd class="key">E</kbd>
+                                    <i data-icon="down" data-size="18"></i>
                                 </button>
 
-                                <!-- Text answer display -->
-                                <div id="user-answer-container" class="hidden">
-                                    <div class="user-answer-display">
-                                        <strong>Deine Antwort:</strong>
-                                        <div id="user-answer-display"></div>
-                                    </div>
-                                </div>
-
-                                <!-- Multiple choice answer display -->
-                                <div id="selected-options-container" class="hidden">
-                                    <div class="selected-options-display">
-                                        <strong>Deine Auswahl:</strong>
-                                        <div id="selected-options-display"></div>
-                                    </div>
+                                <!-- What the student wrote or picked (left out when empty) -->
+                                <div id="user-answer-container" class="user-answer hidden">
+                                    <span id="user-answer-label" class="answer-label"
+                                        >Du hast geschrieben</span
+                                    >
+                                    <div id="user-answer-display"></div>
                                 </div>
 
                                 <!-- Standard answer display -->
-                                <div id="standard-answer-container">
-                                    <div class="answer">
-                                        <strong class="answer-label">Richtige Antwort:</strong>
-                                        <div id="answer-text" aria-live="polite">
-                                            Antwort erscheint hier
-                                        </div>
-                                    </div>
+                                <div id="standard-answer-container" class="answer">
+                                    <span class="answer-label">Richtig ist</span>
+                                    <div id="answer-text">Antwort erscheint hier</div>
                                 </div>
 
                                 <!-- Explanation for text answers (when the card has one). Opt-in:
                                      the long form is one tap away, not in the way. -->
-                                <details
-                                    id="text-explanation-container"
-                                    class="explanation-box hidden"
-                                >
+                                <details id="text-explanation-container" class="hidden">
                                     <summary class="explanation-summary">
-                                        <span class="explanation-icon" aria-hidden="true">ℹ️</span>
-                                        <span class="explanation-label">Erklärung anzeigen</span>
+                                        <i data-icon="bulb"></i>
+                                        <span class="explanation-label">Erklärung</span>
+                                        <kbd class="key">E</kbd>
+                                        <i data-icon="down" data-size="18"></i>
                                     </summary>
                                     <div
                                         class="explanation-content"
@@ -498,7 +435,7 @@
                                     <!-- Matching results will be dynamically inserted here -->
                                 </div>
 
-                                <!-- Identify reveal: correct photo + name (+ pick result) -->
+                                <!-- Identify reveal: correct photo + name -->
                                 <div
                                     id="identify-result-container"
                                     class="identify-result-container hidden"
@@ -506,104 +443,178 @@
                                     <!-- Identify result inserted dynamically -->
                                 </div>
                             </div>
-                            <div class="controls">
-                                <button
-                                    class="btn btn-secondary btn-icon"
-                                    id="undo-btn"
-                                    disabled
-                                    title="Letzte Antwort rückgängig (Backspace)"
-                                    aria-label="Letzte Antwort rückgängig"
-                                >
-                                    ↩
-                                </button>
-                                <div
-                                    id="recall-rating"
-                                    class="recall-rating hidden"
-                                    role="group"
-                                    aria-label="Wie gut wusstest du die Antwort?"
-                                >
-                                    <button
-                                        type="button"
-                                        class="recall-rating-btn rating-again"
-                                        data-score="0"
-                                        title="Gar nicht gewusst (Taste 1)"
-                                    >
-                                        <span class="rating-label">Nochmal</span>
-                                        <span class="rating-interval"></span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="recall-rating-btn rating-hard"
-                                        data-score="0.6"
-                                        title="Mit Mühe (Taste 2)"
-                                    >
-                                        <span class="rating-label">Schwer</span>
-                                        <span class="rating-interval"></span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="recall-rating-btn rating-good"
-                                        data-score="0.85"
-                                        title="Gewusst (Taste 3)"
-                                    >
-                                        <span class="rating-label">Gut</span>
-                                        <span class="rating-interval"></span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="recall-rating-btn rating-easy"
-                                        data-score="1"
-                                        title="Sofort gewusst (Taste 4)"
-                                    >
-                                        <span class="rating-label">Einfach</span>
-                                        <span class="rating-interval"></span>
-                                    </button>
-                                </div>
-                                <button class="btn btn-primary" id="next-card">Weiter</button>
-                            </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="feedback hidden" id="feedback">
-                    <h2>Runde geschafft!</h2>
-                    <div id="overall-stats">
-                        <p>Ergebnis dieser Runde: <span id="final-score">0%</span></p>
-                    </div>
-                    <div id="deck-stats-container">
-                        <!-- Individual deck statistics will appear here -->
-                    </div>
-                    <div class="feedback-actions">
-                        <button class="btn btn-primary" id="restart-btn">Nochmal üben</button>
-                        <button class="btn btn-soft" id="upload-new-btn">Zur Deck-Auswahl</button>
-                        <button class="btn btn-soft" id="feedback-progress-btn">
-                            Fortschritt ansehen
+                <!-- Below the card, so it can turn without the buttons. -->
+                <div id="card-actions" class="card-actions">
+                    <div class="actions-front">
+                        <div
+                            id="confidence-prompt"
+                            class="confidence-prompt hidden"
+                            role="group"
+                            aria-label="Wie sicher bist du? Freiwillig"
+                        >
+                            <button
+                                type="button"
+                                class="confidence-btn"
+                                data-confidence="1"
+                                aria-pressed="false"
+                            >
+                                <span class="confidence-bars" aria-hidden="true"
+                                    ><i class="on"></i><i></i><i></i></span
+                                >Unsicher<kbd class="key">U</kbd>
+                            </button>
+                            <button
+                                type="button"
+                                class="confidence-btn"
+                                data-confidence="2"
+                                aria-pressed="false"
+                            >
+                                <span class="confidence-bars" aria-hidden="true"
+                                    ><i class="on"></i><i class="on"></i><i></i></span
+                                >Mittel<kbd class="key">M</kbd>
+                            </button>
+                            <button
+                                type="button"
+                                class="confidence-btn"
+                                data-confidence="3"
+                                aria-pressed="false"
+                            >
+                                <span class="confidence-bars" aria-hidden="true"
+                                    ><i class="on"></i><i class="on"></i><i class="on"></i></span
+                                >Sicher<kbd class="key">S</kbd>
+                            </button>
+                        </div>
+                        <button type="button" class="push" id="show-answer">
+                            Antwort zeigen <kbd class="key">Leertaste</kbd>
                         </button>
-                        <button class="btn btn-soft" id="return-to-sr-btn" style="display: none">
+                    </div>
+                    <div class="actions-back">
+                        <p class="rating-question">Wie gut wusstest du es?</p>
+                        <button
+                            type="button"
+                            class="undo-btn"
+                            id="undo-btn"
+                            disabled
+                            title="Letzte Antwort rückgängig"
+                            aria-label="Letzte Antwort rückgängig"
+                        >
+                            <i data-icon="undo"></i>
+                        </button>
+                        <div
+                            id="recall-rating"
+                            class="recall-rating hidden"
+                            role="group"
+                            aria-label="Wie gut wusstest du es?"
+                        >
+                            <button
+                                type="button"
+                                class="recall-rating-btn"
+                                data-level="0"
+                                data-score="0"
+                            >
+                                <i data-icon="loop"></i>
+                                <span class="rating-label">Nochmal</span>
+                                <kbd class="key">1</kbd>
+                            </button>
+                            <button
+                                type="button"
+                                class="recall-rating-btn"
+                                data-level="1"
+                                data-score="0.6"
+                            >
+                                <i data-icon="wave"></i>
+                                <span class="rating-label">Schwer</span>
+                                <kbd class="key">2</kbd>
+                            </button>
+                            <button
+                                type="button"
+                                class="recall-rating-btn"
+                                data-level="2"
+                                data-score="0.85"
+                            >
+                                <i data-icon="check"></i>
+                                <span class="rating-label">Gut</span>
+                                <kbd class="key">3</kbd>
+                            </button>
+                            <button
+                                type="button"
+                                class="recall-rating-btn"
+                                data-level="3"
+                                data-score="1"
+                            >
+                                <i data-icon="dcheck"></i>
+                                <span class="rating-label">Einfach</span>
+                                <kbd class="key">4</kbd>
+                            </button>
+                        </div>
+                        <button type="button" class="push" id="next-card">
+                            Weiter <kbd class="key">Leertaste</kbd>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="feedback hidden" id="feedback">
+                    <div id="round-box" class="card-box" role="img"></div>
+                    <div class="feedback-text">
+                        <h2>Runde geschafft!</h2>
+                        <p id="round-lead"></p>
+                    </div>
+                    <div id="feedback-gamification" class="feedback-gamification hidden"></div>
+                    <section id="feedback-knowledge" class="feedback-knowledge">
+                        <!-- Lernstand before and after, with the goal -->
+                    </section>
+                    <details id="round-details" class="round-details">
+                        <summary>
+                            Mehr zu dieser Runde <i data-icon="down" data-size="18"></i>
+                        </summary>
+                        <p>Ergebnis: <span id="final-score">0 %</span></p>
+                        <p id="feedback-calibration"></p>
+                        <div id="deck-stats-container">
+                            <!-- Individual deck statistics will appear here -->
+                        </div>
+                    </details>
+                    <div class="feedback-actions">
+                        <button type="button" class="push" id="restart-btn">Nächste Runde</button>
+                        <button type="button" class="push-quiet" id="upload-new-btn">
+                            Pause machen
+                        </button>
+                        <button type="button" class="push-quiet" id="feedback-progress-btn">
+                            <i data-icon="bars" data-size="18"></i> Fortschritt
+                        </button>
+                        <button
+                            type="button"
+                            class="push"
+                            id="return-to-sr-btn"
+                            style="display: none"
+                        >
                             Zurück zur Kartenverwaltung
                         </button>
                     </div>
                 </div>
 
                 <div id="error-message" class="error-message hidden" role="alert"></div>
-            </div>
+            </main>
 
             <div id="book-view" class="hidden">
                 <div class="book-view-toolbar">
-                    <span class="book-view-title" id="book-view-title">Lesemodus</span>
-                    <a id="book-view-import" class="btn btn-primary hidden" href="#"
-                        >⬇ Importieren &amp; lernen</a
-                    >
+                    <h2 class="book-view-title" id="book-view-title">Lesemodus</h2>
+                    <a id="book-view-import" class="push hidden" href="#">Importieren und lernen</a>
                     <div class="book-view-export-btns">
                         <button
-                            class="btn btn-secondary"
+                            type="button"
+                            class="push-quiet"
                             id="book-view-print"
                             onclick="window.print()"
                         >
-                            🖨️ Drucken
+                            Drucken
                         </button>
-                        <button class="btn btn-secondary" id="book-view-csv">📥 Kahoot/CSV</button>
-                        <button class="btn btn-secondary" id="book-view-anki">📥 Anki</button>
+                        <button type="button" class="push-quiet" id="book-view-csv">
+                            Kahoot/CSV
+                        </button>
+                        <button type="button" class="push-quiet" id="book-view-anki">Anki</button>
                     </div>
                 </div>
                 <div id="book-view-cards"></div>
