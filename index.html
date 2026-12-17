@@ -88,7 +88,8 @@
                 text-decoration: none;
                 transition:
                     transform 0.1s ease-out,
-                    box-shadow 0.1s ease-out;
+                    box-shadow 0.1s ease-out,
+                    background-color 0.15s ease-out;
                 -webkit-tap-highlight-color: transparent;
             }
 
@@ -97,9 +98,11 @@
                 --edge: #46178f;
             }
 
-            .door:hover {
-                transform: translateY(-3px);
-                box-shadow: 0 9px 0 var(--edge);
+            /* The button itself stays where it is: only its colour answers. */
+            @media (hover: hover) {
+                .door:hover {
+                    background-color: color-mix(in srgb, var(--fill), var(--edge) 45%);
+                }
             }
 
             .door:active {
@@ -130,6 +133,8 @@
 
             /* The loose card tips into the box when the door is touched. */
             .loose-card {
+                transform-box: fill-box;
+                transform-origin: center;
                 transition: transform 0.25s ease-out;
             }
 

@@ -21,11 +21,13 @@ body {
 }
 
 .topbar-home {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
     margin-right: auto;
-    color: var(--ink);
-    font-size: 1.1875rem;
-    font-weight: 700;
-    text-decoration: none;
+    color: var(--mode-text);
+    font-weight: 600;
 }
 
 .topbar-link {
@@ -71,7 +73,7 @@ body {
 }
 
 .state-message a,
-.detail-long-description a,
+.detail-long-description-body a,
 .detail-meta a {
     color: var(--mode-text);
 }
@@ -411,13 +413,6 @@ body {
     margin-top: 3px;
 }
 
-.detail-columns {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
-    gap: 32px 56px;
-    align-items: start;
-}
-
 .detail-section {
     padding-top: 12px;
     border-top: 2px solid var(--ink);
@@ -519,15 +514,15 @@ body {
     text-align: right;
 }
 
-.detail-meta {
-    margin: 8px 0 0;
+.detail-section + .detail-section {
+    margin-top: 32px;
 }
 
-.detail-meta-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 5px 0;
+.detail-meta {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 14px 40px;
+    margin: 12px 0 0;
 }
 
 .detail-meta dt {
@@ -535,14 +530,8 @@ body {
 }
 
 .detail-meta dd {
-    min-width: 0;
     margin: 0;
-    text-align: right;
     overflow-wrap: anywhere;
-}
-
-.detail-long-description {
-    margin-top: 32px;
 }
 
 .detail-long-description-body {
@@ -592,10 +581,6 @@ body {
         padding: 18px 24px 36px;
     }
 
-    .detail-columns {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
     .detail-head .deck-icon {
         width: 72px;
         height: 72px;
@@ -632,6 +617,16 @@ body {
 
     .search-field {
         flex-basis: 100%;
+    }
+
+    .detail-meta {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px 20px;
+    }
+
+    /* The long file name gets a line of its own. */
+    .detail-meta > :has(a) {
+        grid-column: 1 / -1;
     }
 
     /* One row that scrolls sideways instead of wrapping to three. */

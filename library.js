@@ -641,7 +641,6 @@ function buildMetaTable(deck) {
     dl.className = 'detail-meta';
     for (const [label, value] of rows) {
         const row = document.createElement('div');
-        row.className = 'detail-meta-row';
         const dt = document.createElement('dt');
         dt.textContent = label;
         const dd = document.createElement('dd');
@@ -815,30 +814,28 @@ function renderDetail(deck, status) {
     }
     els.detailContent.append(head);
 
-    const columns = document.createElement('div');
-    columns.className = 'detail-columns';
-
     const topics = document.createElement('section');
     topics.className = 'detail-section';
     const topicsHead = document.createElement('div');
     topicsHead.className = 'detail-section-head';
     const heading = document.createElement('h2');
-    heading.textContent = deck.categories.length > 0 ? 'Themen' : 'Kartenarten';
+    const cards = deck.questionCount === 1 ? '1 Karte' : `${deck.questionCount} Karten`;
+    const themes = deck.categories.length;
+    heading.textContent = themes > 1 ? `${cards} in ${themes} Themen` : cards;
     topicsHead.append(heading, buildTypeLegend(deck.types));
     topics.append(topicsHead);
     if (deck.categories.length > 0) topics.append(buildTopicBars(deck.categories));
-    columns.append(topics);
+    els.detailContent.append(topics);
+
+    const longSection = buildLongDescription(deck.longDescription);
+    if (longSection) els.detailContent.append(longSection);
 
     const facts = document.createElement('section');
     facts.className = 'detail-section';
     const factsHead = document.createElement('h2');
-    factsHead.textContent = `${deck.questionCount} Karten`;
+    factsHead.textContent = 'Über das Deck';
     facts.append(factsHead, buildMetaTable(deck));
-    columns.append(facts);
-    els.detailContent.append(columns);
-
-    const longSection = buildLongDescription(deck.longDescription);
-    if (longSection) els.detailContent.append(longSection);
+    els.detailContent.append(facts);
 }
 
 /**
@@ -858,7 +855,7 @@ function buildLongDescription(md) {
         return null;
     }
     const wrap = document.createElement('section');
-    wrap.className = 'detail-section detail-long-description';
+    wrap.className = 'detail-section';
     const heading = document.createElement('h2');
     heading.textContent = 'Themenüberblick';
     wrap.append(heading);
