@@ -2872,7 +2872,16 @@ function orderCardsForReview() {
     sessionNoteEl.hidden = true;
     if (dueCount + newCount < cards.length) {
         const laterCount = cards.length - dueCount - newCount;
-        sessionNoteEl.textContent = `${dueCount} fällig, ${newCount} neu. ${laterCount} sind erst später fällig und kommen zuletzt.`;
+        if (laterCount === cards.length) {
+            sessionNoteEl.textContent = 'Gerade ist nichts fällig: Du übst voraus.';
+        } else {
+            // A count of zero says nothing, so it is left out.
+            const first = [dueCount && `${dueCount} fällige`, newCount && `${newCount} neue`];
+            const noun = (newCount || dueCount) === 1 ? 'Karte' : 'Karten';
+            const rest =
+                laterCount === 1 ? 'eine, die noch Zeit hat' : `${laterCount}, die noch Zeit haben`;
+            sessionNoteEl.textContent = `Zuerst ${first.filter(Boolean).join(' und ')} ${noun}, dann ${rest}.`;
+        }
         sessionNoteEl.hidden = false;
     }
 }
