@@ -725,3 +725,35 @@ test('an update that rewords a question keeps its progress', async ({ device }, 
     );
     expect(keys).toEqual(['farben|||Nenne eine Farbe.']);
 });
+
+test('the theme button: automatisch, hell, dunkel, also while learning on a phone', async ({
+    device,
+}, testInfo) => {
+    const deck = testInfo.outputPath('sums.json');
+    fs.writeFileSync(deck, JSON.stringify({ cards: SUMS }));
+    const page = await device('cards', STATIC);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto('/cards.html');
+    await page.setInputFiles('#file-input', deck);
+    await expect(page.locator('#show-answer')).toBeVisible();
+
+    const button = page.locator('.theme-toggle');
+    const html = page.locator('html');
+    const expectTheme = async (choice, theme) => {
+        await expect(button).toHaveAttribute('title', `Farbschema: ${choice}`);
+        await expect(html).toHaveAttribute('data-theme', theme);
+    };
+    await expect(button).toBeVisible();
+    await expectTheme('automatisch', 'dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expectTheme('automatisch', 'light');
+    await button.click();
+    await expectTheme('hell', 'light');
+    await button.click();
+    await expectTheme('dunkel', 'dark');
+    await page.reload();
+    await expectTheme('dunkel', 'dark');
+    await button.click();
+    await expectTheme('automatisch', 'light');
+});

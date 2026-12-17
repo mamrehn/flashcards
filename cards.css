@@ -658,13 +658,6 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     }
 }
 
-@media (max-width: 899px) {
-    /* The narrow header belongs to the deck's name. */
-    body:has(#app-content:not(.hidden)) [data-theme-toggle-slot] {
-        display: none;
-    }
-}
-
 #app-content {
     display: flex;
     flex: 1;
