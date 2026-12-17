@@ -174,6 +174,13 @@ what was actually corrected, it says _derived_.
   worked for those.
 - **Ask:** do the examples in the draft show the real, harder case?
 
+### 2.7 One way of addressing people, also in the content
+
+- **Case:** The app says du everywhere, but 16 questions of three decks said
+  „Nennen Sie“ and „Ordnen Sie … zu“. The tone changed from one card to the
+  next. Now they say „Nenne“ and „Ordne … zu“.
+- **Ask:** does the content speak to people the way the app around it does?
+
 ---
 
 ## 3. Attention
@@ -246,8 +253,37 @@ what was actually corrected, it says _derived_.
 
 - **Case:** Progress is called „Lernstand“ and never a grade. Times such as „in
   7 Tagen“ were dropped, because students practise round after round in the
-  last days before an exam.
+  last days before an exam. They were still on the screen for managing the
+  cards and in the tooltips of the rating buttons, until a review looked for
+  them everywhere. The times now only decide the order of the cards.
 - **Ask:** is this promise true for the way people really use the app?
+
+### 4.6 Claim only what the answers show
+
+- **Case:** One right tick in a multiple-choice question made a card „sitzt“.
+  Six questions with two options each, answered once, gave „Alle 6 Karten
+  sitzen“, „Deck gemeistert“ and the goal reached, guesses included. Now a
+  right answer the app checked makes a card „fast“; it sits when it is right
+  again. The student's own „Einfach“ still counts at once: that is a statement,
+  not a tick.
+- **Ask:** could a lucky guess earn this word?
+
+### 4.7 One word, one meaning
+
+- **Case:** „Thema“ was a category in the library and the whole deck on the
+  button „Thema löschen“, whose question then listed file names. Now a deck is
+  always a „Deck“, and „Thema“ only ever means a category.
+- **Learned:** words need the same care as colours (4.4). A term that comes
+  from the code (here: a "topic" of several files) does not belong on screen.
+- **Ask:** does this word mean the same on every screen?
+
+### 4.8 A choice can be undone
+
+- **Case:** The theme button switched between light and dark. After one tap
+  there was no way back to following the phone, and the sign looked like
+  „automatisch“ in the style guide. On phones it was hidden while learning.
+  Now it goes through automatisch, hell and dunkel, everywhere.
+- **Ask:** can I get back to where I was before I touched it?
 
 ---
 
@@ -287,6 +323,14 @@ what was actually corrected, it says _derived_.
 - **Case:** A music loop of 15 to 29 seconds had a clean seam and was still very
   irritating, because it came back after every question.
 - **Ask:** what is this like the twentieth time?
+
+### 5.6 Progress counts when it happens
+
+- **Case:** A round was recorded only on its results screen. Whoever stopped at
+  card 20 of 47, because the bell rang or the battery was empty, found the
+  round neither in the curve nor in „Letzte Runden“. Now every answer counts at
+  once, for the cards actually played.
+- **Ask:** what is lost if the person leaves right now?
 
 ---
 
@@ -346,6 +390,8 @@ style guide. If it takes a person to judge it, it belongs here.
 - [ ] I have done the main task myself, on the device people really use
 - [ ] I have got something wrong on purpose, and it felt all right
 - [ ] I have got it right afterwards, and the app noticed
+- [ ] A guess cannot earn a word that means „I know this“
+- [ ] I left in the middle, and what I did was still there
 - [ ] No label grades the student, and no number looks perfect unless it is
 - [ ] The last in the ranking would like to play again
 - [ ] No task gives away its answer, in text, colour, length, position or number
