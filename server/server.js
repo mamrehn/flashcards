@@ -852,7 +852,6 @@ function joinedPayload(room, sessionId, player, isReconnect) {
         musicTally: tallyMusicVotes(room),
         musicLocked: !!room.musicLocked,
         musicWinner: room.musicWinner || null,
-        lobbyMusic: room.lobbyMusic || LOBBY_MUSIC_DEFAULT,
         phase: room.phase || 'lobby',
     };
 }
@@ -1529,8 +1528,8 @@ function handleUpdateAvatar(ws, msg) {
 }
 
 /**
- * Host's lobby music preference. Players display a 🔊 pill on the matching
- * vote card so they know which theme they're hearing right now.
+ * Host's lobby music. It only matters for the vote: without any votes the
+ * game keeps playing it. Players are not told about it.
  * @param ws
  * @param msg
  */
@@ -1538,10 +1537,7 @@ function handleSetLobbyMusic(ws, msg) {
     const room = getHostedRoom(ws);
     if (!room) return;
     if (typeof msg.theme !== 'string' || !VALID_LOBBY_MUSIC.has(msg.theme)) return;
-    if (room.lobbyMusic === msg.theme) return;
-
     room.lobbyMusic = msg.theme;
-    broadcastToPlayers(room, { type: 'lobby_music', theme: room.lobbyMusic });
 }
 
 /**

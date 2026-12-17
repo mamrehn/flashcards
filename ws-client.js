@@ -256,7 +256,59 @@
         }
     }
 
+    const tab = () => globalThis.sessionStorage;
+    const browser = () => globalThis.localStorage;
+
+    /**
+     * Remembers the running room, so a reload comes back into it. Each tab
+     * keeps its own (sessionStorage); a new tab falls back to the last one of
+     * the browser (localStorage). A host who joins the own room in a second
+     * tab to try it out keeps the host session that way.
+     * @param {string} key
+     * @param {number} ttlMs - older entries are dropped
+     * @returns {{load: () => object|null, save: (session: object) => void, clear: () => void}}
+     */
+    function createSessionStore(key, ttlMs) {
+        const read = (storage) => {
+            try {
+                const session = JSON.parse(storage().getItem(key));
+                if (Date.now() - session.ts <= ttlMs) return session;
+                storage().removeItem(key);
+            } catch {
+                /* nothing saved, or private mode */
+            }
+            return null;
+        };
+        return {
+            load: () => read(tab) ?? read(browser),
+            save(session) {
+                const data = JSON.stringify({ ...session, ts: Date.now() });
+                try {
+                    tab().setItem(key, data);
+                    if (session.role === 'host' || read(browser)?.role !== 'host') {
+                        browser().setItem(key, data);
+                    }
+                } catch {
+                    /* private mode */
+                }
+            },
+            clear() {
+                const own = read(tab);
+                const last = read(browser);
+                try {
+                    tab().removeItem(key);
+                    if (!own || (own.role === last?.role && own.roomId === last.roomId)) {
+                        browser().removeItem(key);
+                    }
+                } catch {
+                    /* private mode */
+                }
+            },
+        };
+    }
+
     globalThis.wsClient = {
+        createSessionStore,
         WS_URL: resolveWsUrl(),
         CLOSE_SESSION_REPLACED,
         FATAL_JOIN_CODES,

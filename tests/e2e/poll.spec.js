@@ -104,6 +104,18 @@ test('locked room: newcomers knock, known sessions rejoin, a lost session gets i
     });
 });
 
+test('the join link fills in the code, also in the browser that hosts the poll', async ({
+    device,
+}) => {
+    const { host, code } = await hostPoll(device);
+    const second = await host.context().newPage();
+    await second.goto(`/poll.html?room=${code}`);
+    await expect(second.locator('#room-code-input')).toHaveValue(code);
+    await second.fill('#player-name-input', 'Mia');
+    await second.click('#join-btn');
+    await loggedInAs(second, 'Mia');
+});
+
 test('the teacher renames a player and the new name sticks', async ({ device }) => {
     const { host, code } = await hostPoll(device);
     const ben = await joinPoll(device, code, 'Ben');

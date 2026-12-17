@@ -251,18 +251,14 @@
                         <div class="lobby-side">
                             <ul class="players-list" id="players-list" aria-label="Dabei sind"></ul>
                             <div class="lobby-foot">
-                                <section id="host-music-votes" aria-label="Spielmusik"></section>
-                                <div class="lobby-start">
-                                    <p id="lobby-goal"></p>
-                                    <label class="lobby-music" title="Musik im Warteraum">
-                                        <i data-icon="sound" data-size="24"></i>
-                                        <span class="sr-only">Musik im Warteraum</span>
-                                        <select id="host-lobby-music-select"></select>
-                                    </label>
-                                    <button id="start-questions-btn" class="push">
-                                        Quiz starten
-                                    </button>
-                                </div>
+                                <section id="host-music-votes" aria-labelledby="votes-title">
+                                    <div class="votes-head">
+                                        <h2 id="votes-title"></h2>
+                                        <p id="votes-hint">Antippen zum Reinhören</p>
+                                    </div>
+                                    <ul id="host-music-list" class="votes"></ul>
+                                </section>
+                                <button id="start-questions-btn" class="push">Quiz starten</button>
                             </div>
                         </div>
                     </div>
@@ -400,7 +396,6 @@
                             role="group"
                             aria-label="Spielmusik"
                         ></div>
-                        <p id="lobby-music-status" class="lobby-music-status"></p>
                     </section>
 
                     <section id="lobby-categories" class="lobby-section hidden">

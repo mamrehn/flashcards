@@ -425,6 +425,7 @@ body {
     flex-direction: column;
     align-items: center;
     justify-content: space-between;
+    gap: calc(24 * var(--u));
     box-sizing: border-box;
     padding: calc(34 * var(--u));
     border: calc(3 * var(--u)) solid var(--mode-line);
@@ -654,7 +655,16 @@ body {
     height: calc(780 * var(--u));
 }
 
+.qr-modal-content p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0 0.28em;
+}
+
 .qr-modal-content .room-code {
+    margin-left: 0.2em;
     font-size: 1.5em;
 }
 
@@ -690,15 +700,15 @@ body {
         flex: none;
         grid-template-columns: minmax(0, 1fr);
     }
-    .lobby-join {
-        gap: calc(24 * var(--u));
-    }
     .players-list {
         flex: none;
         grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     }
     .stage-actions {
         flex-wrap: wrap;
+    }
+    .qr-modal-content {
+        padding: 60px calc(40 * var(--u)) calc(48 * var(--u));
     }
 }
 

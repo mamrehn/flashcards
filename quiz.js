@@ -9,6 +9,7 @@ const {
     stopHeartbeat,
     markAlive,
     pingNow,
+    createSessionStore,
 } = globalThis.wsClient;
 
 // --- Utility functions ---
@@ -642,7 +643,7 @@ document.addEventListener('DOMContentLoaded', () => {
     reconnectPlayerBtn.classList.add('hidden');
 
     reconnectHostBtn.addEventListener('click', () => {
-        const session = getActiveSession();
+        const session = activeSession.load();
         if (!session || session.role !== 'host') {
             showMessage('Keine aktive Host-Sitzung gefunden.', 'error');
             reconnectHostBtn.classList.add('hidden');
@@ -654,7 +655,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     reconnectPlayerBtn.addEventListener('click', () => {
         reconnectPlayerBtn.classList.remove('pulse-cta');
-        const session = getActiveSession();
+        const session = activeSession.load();
         if (!session || session.role !== 'player') {
             showMessage('Keine aktive Spieler-Sitzung gefunden.', 'error');
             reconnectPlayerBtn.classList.add('hidden');
@@ -676,17 +677,18 @@ document.addEventListener('DOMContentLoaded', () => {
     //      auto-reconnecting to the old room would silently override.
     //   2. Saved player session → auto-reconnect silently. Players reload
     //      mid-game and just need to be back where they were.
-    //   3. Saved host session → land on role-selection with the reconnect
+    //   3. ?host=ROOMCODE URL param otherwise → player view with the code
+    //      pre-filled, also in the browser that hosts the room (a teacher
+    //      trying out the own link). Its host session is kept.
+    //   4. Saved host session → land on role-selection with the reconnect
     //      button highlighted. The host has to make an explicit choice
     //      between resuming and starting fresh (closing the old game), so
     //      we don't auto-reconnect them — that would lock them out of the
     //      "host a new quiz" path on every reload.
-    //   4. ?host=ROOMCODE URL param (no conflicting session) → player view
-    //      with code pre-filled.
     //   5. Fallback → role-selection.
     const urlParams = new URLSearchParams(globalThis.location.search);
     const hostIdFromUrl = (urlParams.get('host') || '').toUpperCase();
-    const savedSession = getActiveSession();
+    const savedSession = activeSession.load();
     const savedRoomId = savedSession ? (savedSession.roomId || '').toUpperCase() : '';
     const urlOverridesSession =
         hostIdFromUrl &&
@@ -720,10 +722,6 @@ document.addEventListener('DOMContentLoaded', () => {
             sessionId: savedSession.sessionId,
             playerName: savedSession.playerName,
         });
-    } else if (savedSession && savedSession.role === 'host') {
-        showView('role-selection');
-        reconnectHostBtn.classList.remove('hidden');
-        reconnectHostBtn.classList.add('pulse-cta');
     } else if (hostIdFromUrl) {
         // URL param: navigate directly to player view and pre-fill room code;
         // the name is all that's left to type.
@@ -731,6 +729,10 @@ document.addEventListener('DOMContentLoaded', () => {
         initializePlayerFeatures();
         document.querySelector('#room-code-input').value = hostIdFromUrl;
         document.querySelector('#player-name-input').focus();
+    } else if (savedSession && savedSession.role === 'host') {
+        showView('role-selection');
+        reconnectHostBtn.classList.remove('hidden');
+        reconnectHostBtn.classList.add('pulse-cta');
     } else {
         showView('role-selection');
     }
@@ -1518,18 +1520,14 @@ function getLeaderboardData() {
 }
 
 /**
- * "11 von 25 haben alle drei gefunden"
- * @param {object} question
+ * How the class did on the question, in one number: partly right answers
+ * count with what was found.
  * @returns {string}
  */
-function solutionSummary(question) {
+function solutionSummary() {
     const players = answerers();
-    const full = players.filter((p) => p.share === 1).length;
-    const verb = full === 1 ? 'hat' : 'haben';
-    const count = `${full} von ${players.length}`;
-    if (question.liveMatching) return `${count} ${verb} alle Paare gefunden`;
-    const rights = question.shuffledCorrect.length;
-    return rights === 1 ? `${count} richtig` : `${count} ${verb} ${allOf(rights)} gefunden`;
+    const sum = players.reduce((total, p) => total + p.share, 0);
+    return `Gemeinsam ${percentOf([{ sum, count: players.length }])} % richtig`;
 }
 
 /** Everyone's place after the round, and how many places they moved up. */
@@ -1990,7 +1988,6 @@ async function initializeHostFeatures(reconnectInfo) {
     const showTopicsBtn = document.querySelector('#show-topics-btn');
     const hostTopics = document.querySelector('#host-topics');
     const newQuizBtn = document.querySelector('#new-quiz-btn');
-    const lobbyMusicSelect = document.querySelector('#host-lobby-music-select');
     const classGoalInput = document.querySelector('#class-goal');
     const classGoalShown = document.querySelector('#class-goal-shown');
 
@@ -2016,8 +2013,6 @@ async function initializeHostFeatures(reconnectInfo) {
         showScreen(qrContainer);
         roomIdElement.textContent = quizState.roomId;
         generateQRCode(updateJoinLink(hostRoomId));
-        const { percent, shown } = quizState.classGoal;
-        document.querySelector('#lobby-goal').textContent = shown ? `Klassenziel ${percent} %` : '';
         renderHostMusicStatus();
         startHostLobbyMusic();
         sendCategoriesToServer();
@@ -2430,10 +2425,6 @@ async function initializeHostFeatures(reconnectInfo) {
         });
 
         showTopicsBtn.addEventListener('click', displayTopics);
-
-        lobbyMusicSelect.addEventListener('change', () =>
-            setHostLobbyMusic(lobbyMusicSelect.value)
-        );
 
         // Event listener for starting a new quiz. Ends the room, then reloads
         // into a fresh host setup: every host listener closes over this
@@ -2953,7 +2944,6 @@ async function initializeHostFeatures(reconnectInfo) {
                 }
                 if (hostMusicLocked) {
                     settleHostMusicLock();
-                    renderHostLobbyMusicOptions();
                 }
                 break;
             }
@@ -3323,21 +3313,6 @@ async function initializeHostFeatures(reconnectInfo) {
     }
 
     /**
-     * Renders the host's music-vote status line below the player list. Shows
-     * the live tally before the vote locks; once locked, shows the chosen
-     * theme so the host knows what's about to play.
-     */
-    /** The music of the waiting room; gone once the class has voted. */
-    function renderHostLobbyMusicOptions() {
-        document.querySelector('.lobby-music').classList.toggle('hidden', hostMusicLocked);
-        lobbyMusicSelect.replaceChildren(
-            ...[...LOBBY_MUSIC_THEMES, { id: 'none', label: 'Keine' }].map(
-                (t) => new Option(t.label, t.id, false, t.id === hostLobbyMusicTheme)
-            )
-        );
-    }
-
-    /**
      * Switches the lobby music theme (host-side only) and persists it. After
      * the music vote locks, this no-ops because in-game music takes over.
      * @param {string} themeId
@@ -3359,7 +3334,7 @@ async function initializeHostFeatures(reconnectInfo) {
         if (hostWs && hostWs.readyState === WebSocket.OPEN) {
             hostWs.send(JSON.stringify({ type: 'set_lobby_music', theme: themeId }));
         }
-        renderHostLobbyMusicOptions();
+        renderHostMusicStatus();
     }
 
     /**
@@ -3384,7 +3359,29 @@ async function initializeHostFeatures(reconnectInfo) {
         if (hostWs && hostWs.readyState === WebSocket.OPEN) {
             hostWs.send(JSON.stringify({ type: 'set_lobby_music', theme: hostLobbyMusicTheme }));
         }
-        renderHostLobbyMusicOptions();
+        renderHostMusicStatus();
+    }
+
+    /**
+     * One button per music: it shows the votes of the class for the game, and
+     * a tap plays this music in the waiting room. Built once and then only
+     * updated, so a tap is not lost while votes come in.
+     * @param {HTMLElement} list
+     */
+    function buildHostMusicList(list) {
+        for (const option of LOBBY_MUSIC_VOTE_OPTIONS) {
+            const btn = make('button', 'vote');
+            btn.type = 'button';
+            const line = make('span', 'vote-line');
+            line.append(textSpan(option.label));
+            if (option.id !== 'none') line.append(globalThis.symbols.icon('sound', 24, 2.5));
+            line.append(make('span', 'vote-count'));
+            btn.append(line, make('span', 'vote-bar'));
+            btn.addEventListener('click', () => setHostLobbyMusic(option.id));
+            const li = document.createElement('li');
+            li.append(btn);
+            list.append(li);
+        }
     }
 
     /**
@@ -3392,29 +3389,31 @@ async function initializeHostFeatures(reconnectInfo) {
      * as it is, so nothing jumps while votes come in.
      */
     function renderHostMusicStatus() {
-        const el = document.querySelector('#host-music-votes');
-        if (!el) return;
+        const list = document.querySelector('#host-music-list');
+        if (!list.hasChildNodes()) buildHostMusicList(list);
         const counts = LOBBY_MUSIC_VOTE_OPTIONS.map((o) => hostMusicVoteTally[o.id] || 0);
         const total = counts.reduce((a, n) => a + n, 0);
         const most = Math.max(...counts);
-        const title = make('h2', 'votes-title', 'Musik, noch keine Stimmen');
+        let title = 'Musik, noch keine Stimmen';
         if (hostMusicLocked) {
-            const label = LOBBY_MUSIC_THEME_LABELS[hostMusicWinner] || 'Keine Musik';
-            title.textContent = `Musik: ${label}`;
+            title = `Musik: ${LOBBY_MUSIC_THEME_LABELS[hostMusicWinner] || 'Keine Musik'}`;
         } else if (total > 0) {
-            title.textContent = `Musik, ${total} ${total === 1 ? 'Stimme' : 'Stimmen'}`;
+            title = `Musik, ${total} ${total === 1 ? 'Stimme' : 'Stimmen'}`;
         }
-        const list = make('ul', 'votes');
-        for (const [i, option] of LOBBY_MUSIC_VOTE_OPTIONS.entries()) {
-            const li = make('li', most > 0 && counts[i] === most ? 'leads' : '');
-            const line = document.createElement('span');
-            line.append(textSpan(option.label), textSpan(String(counts[i])));
-            const bar = document.createElement('i');
-            bar.style.setProperty('--share', `${most > 0 ? (counts[i] / most) * 100 : 0}%`);
-            li.append(line, bar);
-            list.append(li);
+        document.querySelector('#votes-title').textContent = title;
+        document.querySelector('#votes-hint').classList.toggle('hidden', hostMusicLocked);
+        for (const [i, btn] of list.querySelectorAll('.vote').entries()) {
+            const { id, label } = LOBBY_MUSIC_VOTE_OPTIONS[i];
+            const votes = counts[i] === 1 ? '1 Stimme' : `${counts[i]} Stimmen`;
+            btn.setAttribute('aria-label', `${label}, ${votes}`);
+            btn.classList.toggle('leads', most > 0 && counts[i] === most);
+            btn.style.setProperty('--share', `${most > 0 ? (counts[i] / most) * 100 : 0}%`);
+            btn.querySelector('.vote-count').textContent = String(counts[i]);
+            // Once the class has voted, its music plays and nothing is left to set.
+            btn.disabled = hostMusicLocked;
+            const plays = !hostMusicLocked && id === hostLobbyMusicTheme;
+            btn.setAttribute('aria-pressed', String(plays));
         }
-        el.replaceChildren(title, list);
     }
 
     /**
@@ -3978,7 +3977,7 @@ async function initializeHostFeatures(reconnectInfo) {
         const currentQuestion = quizState.shuffledQuestions[quizState.currentQuestionIndex];
         calculateScores();
         hostQuestionDisplay.dataset.phase = 'solution';
-        solutionSummaryEl.textContent = solutionSummary(currentQuestion);
+        solutionSummaryEl.textContent = solutionSummary();
         renderHostQuestionBody(currentQuestion, true);
         fitStage(hostQuestionDisplay);
         await sendResultsToPlayers();
@@ -4347,7 +4346,7 @@ let playerWasAutoSubmitted = false;
 let playerScore = 0;
 // The running question: number, topics, whether it counts double.
 let playerCurrentRound = { index: 0, total: 1, topics: [], doublePoints: false };
-// The own result per question, for "3 von 4 richtig" and the topics at the end.
+// The own result per question, for "3-mal gepunktet" and the topics at the end.
 let playerHistory = [];
 // Final standings the player has received but is deliberately NOT showing yet,
 // so the leaderboard can't spoil the host's podium reveal. Held until the host
@@ -4359,8 +4358,6 @@ let playerAvatarAccessory = null; // null = bare base
 let playerAvatar = composeAvatar(playerAvatarBase, playerAvatarAccessory);
 let playerVote = null; // theme id ('arcade' | 'cinematic' | 'modern_minimal' | 'classical' | 'lofi' | 'none') or null
 let playerLobbyMusicLocked = false;
-let playerLobbyMusicWinner = null;
-let playerLobbyHostMusic = 'modern_minimal'; // host's currently-playing lobby theme
 let playerLobbyCategories = [];
 let playerLobbyAvatarRendered = false;
 let playerCurrentQuestionIndex = -1;
@@ -4457,7 +4454,7 @@ function getPlayerSession(roomId) {
 }
 
 // --- Active Session Helpers (for auto-reconnect on page load) ---
-const ACTIVE_SESSION_KEY = 'quiz_active_session';
+const activeSession = createSessionStore('quiz_active_session', 2 * 60 * 60 * 1000);
 // One-shot flag (sessionStorage, this tab only): "Neues Quiz hosten" reloads
 // the page and the reload opens the host setup directly.
 const HOST_RESTART_KEY = 'quiz_host_restart';
@@ -4470,43 +4467,12 @@ const HOST_RESTART_KEY = 'quiz_host_restart';
  * @param {string} [playerName] - Player name (only for player role)
  */
 function saveActiveSession(role, roomId, sessionId, playerName) {
-    localStorage.setItem(
-        ACTIVE_SESSION_KEY,
-        JSON.stringify({
-            role,
-            roomId,
-            sessionId,
-            playerName: playerName || null,
-            timestamp: Date.now(),
-        })
-    );
+    activeSession.save({ role, roomId, sessionId, playerName: playerName || null });
 }
 
-/**
- * Retrieves the active session info from localStorage.
- * @returns {object | null} Session data or null if not found/expired (2h expiry).
- */
-function getActiveSession() {
-    const data = localStorage.getItem(ACTIVE_SESSION_KEY);
-    if (!data) return null;
-    try {
-        const session = JSON.parse(data);
-        if (Date.now() - session.timestamp > 2 * 60 * 60 * 1000) {
-            localStorage.removeItem(ACTIVE_SESSION_KEY);
-            return null;
-        }
-        return session;
-    } catch {
-        localStorage.removeItem(ACTIVE_SESSION_KEY);
-        return null;
-    }
-}
-
-/**
- * Clears the active session info from localStorage.
- */
+/** Forgets the active session. */
 function clearActiveSession() {
-    localStorage.removeItem(ACTIVE_SESSION_KEY);
+    activeSession.clear();
     // Hide reconnect buttons since session is no longer valid
     const rHost = document.querySelector('#reconnect-host-btn');
     const rPlayer = document.querySelector('#reconnect-player-btn');
@@ -4545,20 +4511,13 @@ function loadHistory(roomId) {
 }
 
 /**
+ * Rounds with something right. Fully and partly right count the same here: a
+ * student who is partly right again and again is learning well.
  * @param {Array<{state: string}>} rounds
- * @returns {number} how many of them were fully right
+ * @returns {number}
  */
-function fullRounds(rounds) {
-    return rounds.filter((r) => r.state === 'full').length;
-}
-
-/**
- * @param {Array<{state: string}>} rounds
- * @returns {number} 0–1, partly right ones count half
- */
-function successShare(rounds) {
-    const part = rounds.filter((r) => r.state === 'part').length;
-    return (fullRounds(rounds) + part / 2) / rounds.length;
+function scoredRounds(rounds) {
+    return rounds.filter((r) => r.state !== 'open').length;
 }
 
 /**
@@ -4636,7 +4595,6 @@ function initializePlayerFeatures(reconnectInfo) {
     const lobbyCategoriesEl = document.querySelector('#lobby-categories');
     const lobbyCategoriesListEl = document.querySelector('#lobby-categories-list');
     const lobbyMusicOptionsEl = document.querySelector('#lobby-music-options');
-    const lobbyMusicStatusEl = document.querySelector('#lobby-music-status');
     const lobbyAvatarBaseEl = document.querySelector('#lobby-avatar-base');
     const lobbyAvatarBasePickerEl = document.querySelector('#lobby-avatar-base-picker');
     const lobbyAvatarAccessoriesEl = document.querySelector('#lobby-avatar-accessories');
@@ -4740,10 +4698,11 @@ function initializePlayerFeatures(reconnectInfo) {
     }
 
     /**
-     * The vote on the game music. The counts are on the board; here only the
-     * own vote and a sign on the music that plays in the waiting room.
+     * The vote on the game music: only the own one, the counts are on the
+     * board. After the vote there is nothing left to choose.
      */
     function renderMusicVote() {
+        document.querySelector('#lobby-music').classList.toggle('hidden', playerLobbyMusicLocked);
         lobbyMusicOptionsEl.replaceChildren(
             ...LOBBY_MUSIC_VOTE_OPTIONS.map((opt) => {
                 const btn = make('button', 'music-option', opt.label);
@@ -4752,22 +4711,11 @@ function initializePlayerFeatures(reconnectInfo) {
                 const chosen = opt.id === playerVote;
                 btn.classList.toggle('selected', chosen);
                 btn.setAttribute('aria-pressed', String(chosen));
-                btn.disabled = playerLobbyMusicLocked || LOBBY_MUSIC_VOTE_DISABLED.has(opt.id);
-                const audible = opt.id !== 'none' && opt.id === playerLobbyHostMusic;
-                if (audible && !playerLobbyMusicLocked) {
-                    btn.append(
-                        globalThis.symbols.icon('sound', 18),
-                        make('span', 'sr-only', '(läuft gerade)')
-                    );
-                }
+                btn.disabled = LOBBY_MUSIC_VOTE_DISABLED.has(opt.id);
                 btn.addEventListener('click', () => castMusicVote(opt.id));
                 return btn;
             })
         );
-        const winner = LOBBY_MUSIC_VOTE_OPTIONS.find((o) => o.id === playerLobbyMusicWinner);
-        lobbyMusicStatusEl.textContent = playerLobbyMusicLocked
-            ? `Gewählt: ${winner?.label ?? 'Keine Musik'}`
-            : '';
     }
 
     /**
@@ -5045,8 +4993,6 @@ function initializePlayerFeatures(reconnectInfo) {
                     }
                     if (Array.isArray(msg.categories)) playerLobbyCategories = msg.categories;
                     playerLobbyMusicLocked = !!msg.musicLocked;
-                    playerLobbyMusicWinner = msg.musicWinner || null;
-                    if (typeof msg.lobbyMusic === 'string') playerLobbyHostMusic = msg.lobbyMusic;
 
                     // Phase-aware view selection. The lobby UI only makes
                     // sense while the room is in 'lobby'; for any other phase
@@ -5081,14 +5027,6 @@ function initializePlayerFeatures(reconnectInfo) {
                     break;
                 }
 
-                case 'lobby_music': {
-                    if (typeof msg.theme === 'string') {
-                        playerLobbyHostMusic = msg.theme;
-                        renderMusicVote();
-                    }
-                    break;
-                }
-
                 case 'categories': {
                     playerLobbyCategories = Array.isArray(msg.categories) ? msg.categories : [];
                     renderCategories();
@@ -5097,7 +5035,6 @@ function initializePlayerFeatures(reconnectInfo) {
 
                 case 'music_vote_update': {
                     playerLobbyMusicLocked = !!msg.locked;
-                    if (msg.winner) playerLobbyMusicWinner = msg.winner;
                     renderMusicVote();
                     break;
                 }
@@ -5743,21 +5680,17 @@ function initializePlayerFeatures(reconnectInfo) {
             make('strong', '', `${up} ${up === 1 ? 'Platz' : 'Plätze'} nach vorn`)
         );
 
-        const full = fullRounds(playerHistory);
-        const part = playerHistory.filter((r) => r.state === 'part').length;
-        let streak = 0;
-        while (playerHistory.at(-1 - streak)?.state === 'full') streak++;
-        const details = [pointsText(currentScore)];
-        if (part > 0) details.push(`${part} zum Teil richtig`);
-        else if (streak > 1) details.push(`${streak} in Folge`);
+        const scored = scoredRounds(playerHistory);
         const text = document.createElement('div');
-        text.append(
-            make('strong', '', `${full} von ${playerHistory.length} richtig`),
-            make('p', '', details.join(', '))
-        );
-        // "0 von 3 richtig" helps nobody: the box comes with the first success.
+        text.append(make('strong', '', pointsText(currentScore)));
+        if (scored > 1) {
+            const inRow = scored === playerHistory.length ? ' in Folge' : '';
+            text.append(make('p', '', `${scored}-mal${inRow} gepunktet`));
+        }
+        // After the first question the points above say it all, and without
+        // any points there is nothing to sum up yet.
         const tally = document.querySelector('#result-tally');
-        tally.classList.toggle('hidden', full + part === 0);
+        tally.classList.toggle('hidden', scored === 0 || playerHistory.length < 2);
         tally.replaceChildren(tallyBars(playerHistory.slice(-8)), text);
 
         const left = playerCurrentRound.total - playerCurrentRound.index - 1;
@@ -5808,16 +5741,16 @@ function initializePlayerFeatures(reconnectInfo) {
             return;
         }
 
-        const full = fullRounds(playerHistory);
-        const right = full > 0 ? `${full} von ${playerHistory.length} richtig` : '';
+        const scored = scoredRounds(playerHistory);
+        const hits = scored > 1 ? `${scored}-mal gepunktet` : '';
         const rank = frData.place?.rank;
         const place = rank ? `Platz ${rank}` : '';
         // The better news is the headline: the place in front, the own answers
-        // further back. With few right answers neither is good news, and the
-        // place is left out.
-        let parts = [right, place];
-        if (rank <= 10) parts = [place, right];
-        else if (full < playerHistory.length / 3) parts = ['Geschafft!', right];
+        // further back. With points on few questions neither is good news, and
+        // the place is left out.
+        let parts = [hits, place];
+        if (rank <= 10) parts = [place, hits];
+        else if (scored < playerHistory.length / 3) parts = ['Geschafft!', hits];
         const [lead, ...details] = parts.filter(Boolean);
         headline.textContent = lead || 'Geschafft!';
         if (playerScore >= 1) details.push(pointsText(playerScore));
@@ -5835,17 +5768,19 @@ function initializePlayerFeatures(reconnectInfo) {
             }
         }
         const rows = [...topics]
-            .toSorted((a, b) => successShare(b[1]) - successShare(a[1]))
+            .toSorted((a, b) => scoredRounds(b[1]) / b[1].length - scoredRounds(a[1]) / a[1].length)
             .map(([topic, rounds]) => {
-                const full = fullRounds(rounds);
-                const count = `${full} von ${rounds.length}`;
+                const count = `${scoredRounds(rounds)} von ${rounds.length}`;
                 const li = document.createElement('li');
                 li.append(textSpan(topic));
-                if (rounds.length > 8) li.append(textSpan(count));
-                else li.append(tallyBars(rounds), make('span', 'sr-only', `${count} richtig`));
+                if (rounds.length > 8) li.append(textSpan(`${count} gepunktet`));
+                else li.append(tallyBars(rounds), make('span', 'sr-only', `${count} gepunktet`));
                 return li;
             });
-        document.querySelector('#final-topics').classList.toggle('hidden', rows.length === 0);
+        // Only with something to show: a list of empty bars cheers nobody up.
+        document
+            .querySelector('#final-topics')
+            .classList.toggle('hidden', scoredRounds(playerHistory) === 0);
         document.querySelector('#final-topics-list').replaceChildren(...rows);
     }
 

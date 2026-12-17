@@ -31,6 +31,7 @@ const {
     stopHeartbeat,
     markAlive,
     pingNow,
+    createSessionStore,
 } = globalThis.wsClient;
 
 /* ============================================================================
@@ -49,12 +50,12 @@ const MIN_DURATION_SEC = 5;
 // polls (checkbox in the composer) send duration 0 and end by host click or
 // once everyone has voted.
 const MAX_DURATION_SEC = 600;
-const SESSION_STORAGE_KEY = 'poll_active_session';
 const PICKS_STORAGE_KEY = 'poll_last_picks';
 // 24 h matches quiz.js. The server-side room expiry (2 h) is the real ceiling;
 // this TTL is just for stale-entry cleanup if the user never returns. A poll
 // that's been gone longer than this is no longer recoverable anyway.
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const activeSession = createSessionStore('poll_active_session', SESSION_TTL_MS);
 const MAX_RECONNECT_ATTEMPTS = 30;
 // After a server restart the room only exists again once the host restored
 // it; a player with a known seat keeps retrying the join meanwhile.
@@ -173,36 +174,7 @@ function inWords(n) {
  * @param extra
  */
 function saveActiveSession(role, roomId, sessionId, extra = {}) {
-    try {
-        localStorage.setItem(
-            SESSION_STORAGE_KEY,
-            JSON.stringify({ role, roomId, sessionId, ts: Date.now(), ...extra })
-        );
-    } catch {
-        /* private mode */
-    }
-}
-function loadActiveSession() {
-    try {
-        const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        if (!parsed || !parsed.role || !parsed.roomId || !parsed.sessionId) return null;
-        if (parsed.ts && Date.now() - parsed.ts > SESSION_TTL_MS) {
-            localStorage.removeItem(SESSION_STORAGE_KEY);
-            return null;
-        }
-        return parsed;
-    } catch {
-        return null;
-    }
-}
-function clearActiveSession() {
-    try {
-        localStorage.removeItem(SESSION_STORAGE_KEY);
-    } catch {
-        /* private mode */
-    }
+    activeSession.save({ role, roomId, sessionId, ...extra });
 }
 
 /**
@@ -2191,7 +2163,7 @@ function hardResetHost() {
     suggestionOrder = [];
     suggestionCursor = 0;
     currentSuggestionIdx = null;
-    clearActiveSession();
+    activeSession.clear();
     showTopView('role-selection');
     refreshReconnectButtons();
 }
@@ -2781,7 +2753,7 @@ function hardResetPlayer() {
     // Restore page-level navigation (back arrow) now that the player has
     // explicitly left the room.
     document.body.classList.remove('player-in-game');
-    clearActiveSession();
+    activeSession.clear();
     clearLastPicks();
     showTopView('role-selection');
     refreshReconnectButtons();
@@ -2795,7 +2767,7 @@ function hardResetPlayer() {
  * Show "Reconnect" CTAs in role-selection when an unfinished session exists.
  */
 function refreshReconnectButtons() {
-    const sess = loadActiveSession();
+    const sess = activeSession.load();
     if (!sess) {
         dom.reconnectHostBtn.classList.add('hidden');
         dom.reconnectPlayerBtn.classList.add('hidden');
@@ -2820,11 +2792,11 @@ document.addEventListener('DOMContentLoaded', () => {
     dom.hostBtn.addEventListener('click', initHost);
     dom.playerBtn.addEventListener('click', openPlayerJoin);
     dom.reconnectHostBtn.addEventListener('click', () => {
-        const sess = loadActiveSession();
+        const sess = activeSession.load();
         if (sess && sess.role === 'host') initHostReconnect(sess);
     });
     dom.reconnectPlayerBtn.addEventListener('click', () => {
-        const sess = loadActiveSession();
+        const sess = activeSession.load();
         if (sess && sess.role === 'player') initPlayerReconnect(sess);
     });
 
@@ -2923,27 +2895,28 @@ document.addEventListener('DOMContentLoaded', () => {
     //      would override the user's choice.
     //   2. Saved player session → silent reconnect. Players reload mid-game
     //      and just need to be back where they were.
-    //   3. Saved host session → stay on role-selection with the reconnect
+    //   3. ?room=XXXX URL param otherwise → player join form, also in the
+    //      browser that hosts the poll. Its host session is kept.
+    //   4. Saved host session → stay on role-selection with the reconnect
     //      CTA highlighted. The host has to make an explicit choice between
     //      resuming the existing poll and starting a new one, so we don't
     //      auto-reconnect them — refreshReconnectButtons() above already
     //      surfaced the button.
-    //   4. ?room=XXXX URL param (no conflicting session) → player join form.
     //   5. Fall through to role-selection.
     const initialParams = new URLSearchParams(globalThis.location.search);
-    const bootSession = loadActiveSession();
+    const bootSession = activeSession.load();
     const roomFromUrl = (initialParams.get('room') || '').toUpperCase();
     const bootRoomId = bootSession ? (bootSession.roomId || '').toUpperCase() : '';
     const urlOverridesSession =
         roomFromUrl && bootSession && bootSession.role === 'player' && roomFromUrl !== bootRoomId;
 
     if (urlOverridesSession) {
-        clearActiveSession();
+        activeSession.clear();
         refreshReconnectButtons();
         openPlayerJoin();
     } else if (bootSession && bootSession.role === 'player') {
         initPlayerReconnect(bootSession);
-    } else if (!bootSession && roomFromUrl) {
+    } else if (roomFromUrl) {
         openPlayerJoin();
     }
 

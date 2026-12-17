@@ -120,6 +120,46 @@ test('lobby: emoji stripped, the dice gives a random name the player cannot undo
     await expect(title).toContainText(newName);
 });
 
+test('lobby: the teacher picks the music in the vote list, the phones only see their vote', async ({
+    device,
+}) => {
+    const { host, code } = await hostQuiz(device);
+    const mia = await joinQuiz(device, code, 'Mia');
+    const music = (name) => host.locator('#host-music-list').getByRole('button', { name });
+
+    await expect(host.locator('#host-music-list button')).toHaveCount(6);
+    await mia.getByRole('button', { name: 'LoFi' }).click();
+    await expect(mia.getByRole('button', { name: 'LoFi' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(music('LoFi, 1 Stimme')).toHaveAttribute('aria-pressed', 'false');
+
+    await music('Klassik').click();
+    await expect(music('Klassik')).toHaveAttribute('aria-pressed', 'true');
+    await expect(host.locator('#host-music-list [aria-pressed="true"]')).toHaveCount(1);
+    await expect(mia.locator('#lobby-music-options svg')).toHaveCount(0);
+    await expect(mia.locator('#lobby-music-options [aria-pressed="true"]')).toHaveText('LoFi');
+    await expect(host.locator('#qr-container')).not.toContainText('Klassenziel');
+});
+
+test('the join link fills in the code, also in the browser that hosts the quiz', async ({
+    device,
+}) => {
+    const { host, code } = await hostQuiz(device);
+    const second = await host.context().newPage();
+    await second.goto(`/quiz.html?host=${code}`);
+    await expect(second.locator('#room-code-input')).toHaveValue(code);
+    await second.fill('#player-name-input', 'Mia');
+    await second.click('#join-btn');
+    await expect(second.locator('#lobby-welcome-title')).toHaveText('Du bist drin, Mia!');
+
+    // Each tab comes back as what it was.
+    await second.reload();
+    await expect(second.locator('#lobby-welcome-title')).toHaveText('Du bist drin, Mia!');
+    host.on('dialog', (dialog) => dialog.accept());
+    await host.reload();
+    await expect(host.locator('#reconnect-host-btn')).toBeVisible();
+    await expect(host.locator('#reconnect-player-btn')).toBeHidden();
+});
+
 test('a code snippet reaches the host screen and the phones, line breaks intact', async ({
     device,
 }) => {
@@ -349,7 +389,8 @@ test('a matching round: pairs on the phone, partial credit, results on both scre
         await expect(solution.filter({ hasText: 'Madrid' })).toHaveText(
             '„Madrid“ passt zu keinem Begriff.'
         );
-        await expect(host.locator('#solution-summary')).toContainText('1 von 2');
+        // One with all pairs, one with a third of them: what was found counts.
+        await expect(host.locator('#solution-summary')).toHaveText('Gemeinsam 67 % richtig');
     });
 
     await test.step('one right pair of three is a third of the points', async () => {
@@ -450,6 +491,8 @@ test('the question screen shows only what is needed to answer; the topic screen 
     await send.click();
     await expect(mia.locator('#result-label')).toHaveText('Teilweise richtig');
     await expect(mia.locator('#result-display')).toContainText('1 von 2 gefunden, 1 passt nicht');
+    // Nothing to sum up after one question, least of all "0 von 1 richtig".
+    await expect(mia.locator('#result-tally')).toBeHidden();
     for (const state of ['found', 'missed', 'extra']) {
         await expect(mia.locator(`.answer-row[data-state="${state}"]`)).toHaveCount(1);
     }
