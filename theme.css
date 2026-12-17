@@ -95,13 +95,14 @@
     --level-1-text: #7a5200;
     --level-3-text: #1f6b3f;
 
-    /* Options in the quiz. Smallest distance ΔE 28 for A–D and 18 for all
-       seven, also with red-green blindness. */
+    /* Options in the quiz, as in the style guide (v6.7). Smallest distance
+       ΔE 17 for A–D and 9 for all seven, also with red-green blindness, and
+       11 from every level colour. */
     --letter-a: #1d4ed8;
     --letter-b: #a5d8ff;
     --letter-c: #a78bfa;
     --letter-d: #172554;
-    --letter-e: #94a3b8;
+    --letter-e: #9db0e0;
     --letter-f: #0b5c8a;
     --letter-g: #64748b;
 
