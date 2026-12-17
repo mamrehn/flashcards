@@ -471,8 +471,8 @@ html.theme-transition *::after {
     border: 0;
 }
 
-/* Global reduced-motion safety net. Near-zero (not `none`) so animationend /
-   transitionend listeners still fire and JS state machines don't stall. Pages
+/* Global reduced-motion safety net. Animations near zero (not `none`) so
+   animationend listeners still fire and JS state machines don't stall. Pages
    with richer motion (quiz.css / poll.css) layer their own reduce blocks on
    top of this. */
 @media (prefers-reduced-motion: reduce) {
@@ -481,7 +481,9 @@ html.theme-transition *::after {
     *::after {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
+        /* Not 0.01ms: that animates every property for one frame, and whoever
+           measures right after a change measures the old size. */
+        transition: none !important;
         scroll-behavior: auto !important;
     }
 }

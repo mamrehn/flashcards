@@ -651,6 +651,14 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     padding-right: 8px;
 }
 
+/* The card and the buttons below it fill the window: the buttons stay at the
+   bottom edge, in the same place on every card. */
+@media (min-width: 1240px) {
+    body:has(#app-content:not(.hidden)) .container {
+        max-width: 1032px;
+    }
+}
+
 @media (max-width: 899px) {
     /* The narrow header belongs to the deck's name. */
     body:has(#app-content:not(.hidden)) [data-theme-toggle-slot] {
@@ -695,7 +703,6 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     z-index: 0;
     flex: 1 1 auto;
     min-height: 200px;
-    max-height: 640px;
     margin-bottom: 8px;
     perspective: 1400px;
 }
@@ -818,6 +825,91 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     line-height: 1.25;
     overflow-wrap: break-word;
     white-space: pre-wrap;
+}
+
+/* Too much for the height of the window (cards.js: fitCard): first the code
+   moves next to the answers, then everything gets tighter in two steps. */
+.card-content.beside {
+    display: grid;
+    grid-template-columns: fit-content(58%) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto 1fr;
+    column-gap: 16px;
+}
+.beside > :is(.question, .question-back) {
+    grid-area: 1 / 1 / 2 / -1;
+}
+.beside > .answer-verdict {
+    grid-area: 2 / 1 / 3 / -1;
+}
+.beside > .calibration-cue {
+    grid-area: 3 / 1 / 4 / -1;
+}
+.beside > .card-code {
+    grid-area: 4 / 1 / 6 / 2;
+    align-self: start;
+    margin-bottom: 0;
+}
+.beside > .options-container:not(.hidden) {
+    display: flex;
+    grid-area: 4 / 2;
+}
+.beside > .explanation-summary {
+    grid-area: 5 / 2;
+    align-self: start;
+}
+
+/* Step one: less air. */
+.card-content.snug {
+    padding-block: 12px;
+}
+.snug .question {
+    padding-bottom: 8px;
+    font-size: 1.375rem;
+}
+.snug .question-back {
+    padding-bottom: 6px;
+}
+.snug .answer-verdict {
+    padding-bottom: 8px;
+}
+.snug .card-code {
+    margin-bottom: 8px;
+    line-height: 1.35;
+}
+.snug :is(.options-container, .matching-container, .matching-result-container) {
+    gap: 6px;
+}
+.snug :is(.option-item, .matching-item, .match-tile) {
+    min-height: 44px;
+    padding-block: 3px;
+    line-height: 1.2;
+}
+.snug :is(.matching-paired-group, .matching-unpaired-cols, .matching-result-pair) {
+    row-gap: 6px;
+}
+.snug .matching-col-header {
+    margin-bottom: 0;
+}
+.snug .explanation-summary {
+    min-height: 44px;
+    margin-top: 6px;
+}
+
+/* Step two: smaller type, the last bit of air. */
+.card-content.tight {
+    padding-block: 8px;
+}
+.tight .question {
+    font-size: 1.1875rem;
+}
+.tight .question-back {
+    font-size: 0.9375rem;
+}
+.tight .card-code {
+    font-size: clamp(0.8rem, 3.7vw, 0.875rem);
+}
+.tight :is(.option-item, .matching-item, .match-tile) {
+    font-size: 1rem;
 }
 
 .question-back {
@@ -944,8 +1036,9 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
 
 /* The same options with their result. */
 #options-container-back .option-item {
+    position: relative;
     display: grid;
-    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-columns: 24px minmax(0, 1fr) auto auto;
     gap: 3px 10px;
     min-height: 44px;
     padding: 8px 12px;
@@ -996,8 +1089,43 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     line-height: 1.4;
 }
 
-.explanations-open .option-explanation {
+.open > .option-explanation,
+.option-explanation.open {
     display: block;
+}
+
+/* A tap anywhere on the option opens its explanation; the text itself can
+   still be selected. */
+.explain-btn {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}
+.explain-btn::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-sm);
+}
+.explain-btn:focus-visible {
+    outline: none;
+}
+.explain-btn:focus-visible::after {
+    outline: 3px solid var(--mode-text);
+    outline-offset: 2px;
+}
+.open > .explain-btn svg {
+    transform: rotate(180deg);
+}
+.option-item > .option-explanation {
+    z-index: 1;
+    cursor: auto;
 }
 
 .mc-card-explanation {
@@ -1523,33 +1651,27 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     gap: 8px;
 }
 
+/* What the student thinks, not what is right: so none of the level colours.
+   Certainty is a form, bars that grow, on a neutral tone that gets stronger. */
 .confidence-btn {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: 9px;
     min-height: 48px;
     padding: 0 6px;
     border: 1px solid var(--input-border);
-    border-bottom: 6px solid var(--level-0);
     border-radius: var(--radius-md);
-    background: var(--level-0-tint);
+    background: var(--surface-color);
     color: var(--ink);
     font-size: 1rem;
     font-weight: 600;
     cursor: pointer;
 }
-.confidence-btn[data-confidence='2'] {
-    border-bottom-color: var(--level-1);
-    background: var(--level-1-tint);
-}
-.confidence-btn[data-confidence='3'] {
-    border-bottom-color: var(--level-3);
-    background: var(--level-3-tint);
-}
 .confidence-btn.selected {
-    box-shadow: 0 0 0 2px var(--ink);
-    font-weight: 700;
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--on-ink);
 }
 
 .confidence-bars {
@@ -1559,19 +1681,20 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
 }
 
 .confidence-bars i {
-    width: 6px;
-    height: 7px;
-    border-radius: 1px;
-    background: color-mix(in srgb, var(--ink) 28%, transparent);
+    box-sizing: border-box;
+    width: 8px;
+    height: 8px;
+    border: 1.5px solid currentcolor;
+    border-radius: 2px;
 }
 .confidence-bars i:nth-child(2) {
-    height: 12px;
+    height: 14px;
 }
 .confidence-bars i:nth-child(3) {
-    height: 17px;
+    height: 20px;
 }
 .confidence-bars i.on {
-    background: var(--ink);
+    background: currentcolor;
 }
 
 .undo-btn {
@@ -1647,17 +1770,16 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     :is(.recall-rating-btn, .confidence-btn):hover {
         border-color: var(--ink);
     }
-    .recall-rating-btn:hover,
-    .confidence-btn:hover {
+    .recall-rating-btn:hover {
         border-bottom-color: var(--level-0);
     }
-    :is(.recall-rating-btn[data-level='1'], .confidence-btn[data-confidence='2']):hover {
+    .recall-rating-btn[data-level='1']:hover {
         border-bottom-color: var(--level-1);
     }
     .recall-rating-btn[data-level='2']:hover {
         border-bottom-color: var(--level-2);
     }
-    :is(.recall-rating-btn[data-level='3'], .confidence-btn[data-confidence='3']):hover {
+    .recall-rating-btn[data-level='3']:hover {
         border-bottom-color: var(--level-3);
     }
 }
@@ -2628,8 +2750,33 @@ body:has(#feedback:not(.hidden)) .container {
     }
 }
 
+/* A large monitor: the card grows, and its type with it. */
+@media (min-width: 1240px) and (min-height: 1100px) {
+    .card-content:not(.snug) {
+        padding: 28px 36px;
+    }
+    .card-content:not(.snug) .question {
+        padding-bottom: 20px;
+        font-size: 2rem;
+    }
+    .card-content:not(.snug) .card-code {
+        font-size: 1.3125rem;
+    }
+    .card-content:not(.snug) :is(.option-item, .matching-item, .match-tile) {
+        min-height: 68px;
+        font-size: 1.3125rem;
+    }
+    .card-content:not(.snug) .user-answer-input {
+        height: 62px;
+        font-size: 1.3125rem;
+    }
+    .card-content:not(.snug) #answer-text {
+        font-size: 1.625rem;
+    }
+}
+
 /* Room beside the column: the help opens next to the card. */
-@media (min-width: 1240px) {
+@media (min-width: 1570px) {
     .keyboard-hints-panel {
         right: auto !important;
         left: calc(100% + 60px);
@@ -2649,10 +2796,22 @@ body:has(#feedback:not(.hidden)) .container {
     }
 }
 
+@media (max-width: 389px) {
+    .confidence-btn {
+        gap: 6px;
+        padding: 0 4px;
+    }
+    .confidence-bars {
+        gap: 2px;
+    }
+    .confidence-bars i {
+        width: 6px;
+    }
+}
+
 @media (max-width: 359px) {
     .confidence-btn {
-        gap: 5px;
-        font-size: 0.9375rem;
+        font-size: 0.875rem;
     }
     .recall-rating-btn {
         font-size: 0.9375rem;

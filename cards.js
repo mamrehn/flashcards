@@ -488,6 +488,12 @@ function initializeApp() {
     const storedCalibration = localStorage.getItem('calibrationMode');
     calibrationMode = storedCalibration === null ? true : storedCalibration === '1';
     calibrationModeCheckbox.checked = calibrationMode;
+    // The card gets another height when the window changes, and halfway through
+    // the turn, when the rows of buttons below it swap. Runs before the paint.
+    new ResizeObserver(() => {
+        if (cards.length > 0 && cardContainer.offsetParent) fitCard(visibleCardContent());
+    }).observe(cardContainer);
+
     calibrationModeCheckbox.addEventListener('change', () => {
         calibrationMode = calibrationModeCheckbox.checked;
         persistToStorage('calibrationMode', calibrationMode ? '1' : '0');
@@ -740,7 +746,9 @@ function handleCardFrontKeys(e) {
                 Number.parseInt(optionItem.dataset.index)
             );
         }
+        return;
     }
+    scrollCardByKey(e);
 }
 
 /**
@@ -776,8 +784,8 @@ function handleCardBackKeys(e) {
         }
     }
 
-    // E: open/close the explanation(s)
-    if (e.key === 'e') {
+    // E: open/close all explanations of the card
+    if (e.key.toLowerCase() === 'e') {
         if (!textExplanationContainer.classList.contains('hidden')) {
             e.preventDefault();
             toggleTextExplanation();
@@ -785,7 +793,25 @@ function handleCardBackKeys(e) {
             e.preventDefault();
             toggleMcExplanations();
         }
+        return;
     }
+    scrollCardByKey(e);
+}
+
+/**
+ * Arrow up/down scroll a card that is longer than the window. The focus is on
+ * the buttons below the card, so the browser would scroll the page instead.
+ * @param {KeyboardEvent} e
+ */
+function scrollCardByKey(e) {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const content = visibleCardContent();
+    if (content.scrollHeight <= content.clientHeight + 1) return;
+    e.preventDefault();
+    content.scrollBy({
+        top: (e.key === 'ArrowDown' ? 1 : -1) * content.clientHeight * 0.6,
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    });
 }
 
 /**
@@ -2948,10 +2974,51 @@ function showCurrentCard() {
     const wasTurned = flipCard.classList.contains('flipped');
     flipCard.classList.remove('flipped', 'fly-away');
     updateCardContent(card);
+    fitCard(visibleCardContent());
     if (wasTurned) {
         flipCard.classList.add('next-up');
         setTimeout(() => flipCard.classList.remove('next-up'), 260);
     }
+}
+
+/**
+ * The scrolling part of the side that is up.
+ * @returns {HTMLElement}
+ */
+function visibleCardContent() {
+    const side = flipCard.classList.contains('flipped') ? '.card-back' : '.card-front';
+    return flipCard.querySelector(`${side} .card-content`);
+}
+
+/**
+ * Make a long card fit the window before it has to scroll: put code next to
+ * the answers (the back follows the front, so the code stays where it was),
+ * then tighten it in two steps.
+ * @param {HTMLElement} content - .card-content of one side
+ */
+function fitCard(content) {
+    const isBack = flipCard.classList.contains('flipped');
+    const tooLong = () => content.scrollHeight > content.clientHeight + 1;
+    const code = content.querySelector('.card-code');
+    const fitsBeside = () => {
+        content.classList.add('beside');
+        if (code.scrollWidth <= code.clientWidth + 1) return;
+        content.classList.remove('beside');
+    };
+    const front = flipCard.querySelector('.card-front .card-content');
+    const follows = isBack && front.classList.contains('beside');
+    const canSplit =
+        !code.classList.contains('hidden') &&
+        Boolean(content.querySelector('.options-container:not(.hidden)')) &&
+        content.clientWidth >= 700;
+
+    content.classList.remove('beside', 'snug', 'tight');
+    if (canSplit && (follows || (!isBack && tooLong()))) fitsBeside();
+    for (const step of ['snug', 'tight']) {
+        if (!tooLong()) return;
+        content.classList.add(step);
+    }
+    if (canSplit && tooLong()) fitsBeside();
 }
 
 /**
@@ -4323,6 +4390,8 @@ function longestText(texts) {
  */
 function plainExplanation(text) {
     const plain = String(text).replace(/^(?:richtig|falsch)\s*[:–-]\s*/i, '');
+    // Code keeps its case: "print() zeigt …".
+    if (/^[_a-z]\w*[(.=[]/.test(plain)) return plain;
     return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 
@@ -4336,8 +4405,6 @@ function renderChoiceResult(card, shown) {
     const { icon, levelMark } = globalThis.symbols;
     const several = card.correct.length > 1;
     optionsContainerBack.replaceChildren();
-    const wrongPicks = [];
-    const missed = [];
 
     for (const { index, text } of shown) {
         const isRight = card.correct.includes(index);
@@ -4355,18 +4422,15 @@ function renderChoiceResult(card, shown) {
             kind = 'mc-incorrect-selected';
             status = several ? 'passt nicht' : 'deine Wahl';
             mark = levelMark(0, 24, 'cross');
-            wrongPicks.push({ index, text });
         } else if (isRight && several) {
             kind = 'mc-missed';
             status = 'hat gefehlt';
             mark.className = 'missed-mark';
             mark.append(icon('check', 14, 3.6));
-            missed.push({ index, text });
         } else if (isRight) {
             kind = 'mc-solution';
             status = 'richtig';
             mark = levelMark(3, 24, 'check');
-            missed.push({ index, text });
         }
         row.className = `option-item ${kind}`;
 
@@ -4383,41 +4447,22 @@ function renderChoiceResult(card, shown) {
             const box = document.createElement('div');
             box.className = 'option-explanation';
             box.textContent = plainExplanation(explanation);
-            row.append(box);
+            row.classList.add('explained');
+            row.append(explainButton(row, text), box);
         }
         optionsContainerBack.append(row);
     }
 
     if (card.explanation) {
         const box = document.createElement('div');
-        box.className = 'option-explanation mc-card-explanation';
+        box.className = 'option-explanation mc-card-explanation explained';
         box.textContent = plainExplanation(card.explanation);
         optionsContainerBack.append(box);
     }
 
     mcExplanationsToggle.hidden = !optionsContainerBack.querySelector('.option-explanation');
-    mcExplanationsToggle.dataset.label = explanationQuestion(card, several, wrongPicks, missed);
     toggleMcExplanations(false);
     optionsContainerBack.classList.remove('hidden');
-}
-
-/**
- * What the folded explanations answer: the one thing that went wrong.
- * @param {object} card
- * @param {boolean} several - more than one option is right
- * @param {Array<{index: number, text: string}>} wrongPicks
- * @param {Array<{index: number, text: string}>} missed
- * @returns {string}
- */
-function explanationQuestion(card, several, wrongPicks, missed) {
-    const about = (option) =>
-        option.text.length <= 30 && Boolean(card.explanations?.[String(option.index)]);
-    if (wrongPicks.length === 1 && about(wrongPicks[0]))
-        return `Warum nicht ${wrongPicks[0].text}?`;
-    if (wrongPicks.length === 0 && missed.length === 1 && about(missed[0])) {
-        return several ? `Warum auch ${missed[0].text}?` : `Warum ${missed[0].text}?`;
-    }
-    return 'Erklärungen';
 }
 
 /**
@@ -4431,19 +4476,55 @@ function toggleTextExplanation(open) {
 }
 
 /**
- * Fold or unfold the per-option explanations on the back of a card.
- * @param {boolean} [open] target state; toggles when omitted
+ * Fold or unfold all explanations on the back of a multiple-choice card. A
+ * tap on one option opens only that one (see explainButton).
+ * @param {boolean} [open] target state; without it all open, or all close
+ *   once every one is open
  */
 function toggleMcExplanations(open) {
-    const next =
-        typeof open === 'boolean'
-            ? open
-            : !optionsContainerBack.classList.contains('explanations-open');
-    optionsContainerBack.classList.toggle('explanations-open', next);
-    mcExplanationsToggle.setAttribute('aria-expanded', String(next));
-    mcExplanationsToggle.querySelector('.explanation-label').textContent = next
-        ? 'Erklärungen ausblenden'
-        : mcExplanationsToggle.dataset.label || 'Erklärungen';
+    const folds = [...optionsContainerBack.querySelectorAll('.explained')];
+    const next = open ?? folds.some((fold) => !fold.classList.contains('open'));
+    for (const fold of folds) setExplanationOpen(fold, next);
+    labelExplanationsToggle();
+}
+
+/**
+ * @param {Element} fold - an option with an explanation, or the card's own one
+ * @param {boolean} open
+ */
+function setExplanationOpen(fold, open) {
+    fold.classList.toggle('open', open);
+    fold.querySelector('.explain-btn')?.setAttribute('aria-expanded', String(open));
+}
+
+/** The button for all of them says what it does next. */
+function labelExplanationsToggle() {
+    const folds = [...optionsContainerBack.querySelectorAll('.explained')];
+    const allOpen = folds.length > 0 && folds.every((fold) => fold.classList.contains('open'));
+    let label = folds.length === 1 ? 'Erklärung' : 'Alle Erklärungen';
+    if (allOpen) label += ' ausblenden';
+    mcExplanationsToggle.setAttribute('aria-expanded', String(allOpen));
+    mcExplanationsToggle.querySelector('.explanation-label').textContent = label;
+}
+
+/**
+ * The arrow at the end of an option that opens its explanation.
+ * @param {HTMLElement} row
+ * @param {string} option - text of the option, for screen readers
+ * @returns {HTMLButtonElement}
+ */
+function explainButton(row, option) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'explain-btn';
+    btn.setAttribute('aria-label', `Erklärung zu ${option}`);
+    btn.setAttribute('aria-expanded', 'false');
+    btn.append(globalThis.symbols.icon('down', 18));
+    btn.addEventListener('click', () => {
+        setExplanationOpen(row, !row.classList.contains('open'));
+        labelExplanationsToggle();
+    });
+    return btn;
 }
 
 /**
@@ -4590,6 +4671,8 @@ function showAnswer() {
             nextCardBtn.hidden = true;
         }
     }
+
+    fitCard(visibleCardContent());
 
     // The shortcuts pay off here (Enter, 1–4), so this is where they're pointed
     // at — after the turn, and not on a card that's being celebrated.
@@ -4954,7 +5037,6 @@ function markAnswer(scoreOrBool, { fromRating = false } = {}) {
     // confetti from it — not both flying at the same moment.
     if (isFullyCorrect && !fromRating) afterCardMoves(() => triggerConfetti('pop'));
 
-    confidencePrompt.classList.add('hidden');
     if (!fromRating) {
         recallRating.classList.add('hidden');
         nextCardBtn.hidden = false;

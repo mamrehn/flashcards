@@ -258,7 +258,7 @@ test('multiple choice: tapping the option text toggles it exactly once', async (
                     question: 'Welche sind Primzahlen?',
                     options: ['2', '4', '7'],
                     correct: [0, 2],
-                    explanations: { 1: '4 = 2×2', 2: '7 ist nur durch 1 und 7 teilbar.' },
+                    explanations: { 1: 'Falsch: 4 = 2×2', 2: '7 ist nur durch 1 und 7 teilbar.' },
                 },
             ],
         })
@@ -288,12 +288,77 @@ test('multiple choice: tapping the option text toggles it exactly once', async (
     const toggle = page.locator('#mc-explanations-toggle');
     await expect(explanation).toBeHidden();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(toggle).toContainText('Warum auch 7?');
     await toggle.click();
     await expect(explanation).toHaveText('7 ist nur durch 1 und 7 teilbar.');
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(toggle).toContainText('Erklärungen ausblenden');
+    await expect(toggle).toContainText('ausblenden');
+    // The key opens and closes all of them, a click only the one clicked on.
+    const open = back.locator('.option-explanation:visible');
+    await expect(open).toHaveCount(2);
+    await page.keyboard.press('e');
+    await expect(open).toHaveCount(0);
+    await back.locator('.option-item').filter({ hasText: '2×2' }).click();
+    await expect(open).toHaveText(['4 = 2×2']);
+    await page.keyboard.press('e');
+    await expect(open).toHaveCount(2);
     await expect(back.locator('.mc-correct-selected .option-status')).toHaveText('gefunden');
+});
+
+test('the card fills the window: no clipped answers, the main button never moves', async ({
+    device,
+}, testInfo) => {
+    const deck = testInfo.outputPath('long-and-short.json');
+    const code = Array.from({ length: 15 }, (_, i) => `print(${i})`).join('\n');
+    fs.writeFileSync(
+        deck,
+        JSON.stringify({
+            cards: [
+                {
+                    question: 'Welche Programme geben den Text mithilfe einer Variablen aus?',
+                    code,
+                    codeLanguage: 'python',
+                    options: ['Programm A', 'Programm B', 'Programm C', 'Programm D'],
+                    correct: [2, 3],
+                },
+                { question: 'Was ist 1 + 1?', options: ['2', '3'], correct: [0] },
+                ...[1, 2].map((n) => ({
+                    question: `Welche ${n} Wörter stehen in der Liste?`,
+                    options: ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta'],
+                    correct: [0, n],
+                })),
+            ],
+        })
+    );
+    const page = await device('cards', STATIC);
+    await page.goto('/cards.html');
+    await page.setInputFiles('#file-input', deck);
+    await expect(page.locator('#show-answer')).toBeVisible();
+
+    const clipped = (side) =>
+        page
+            .locator(`.card-${side} .card-content`)
+            .evaluate((el) => el.scrollHeight - el.clientHeight > 1);
+    const bottom = async (button) => {
+        const box = await page.locator(button).boundingBox();
+        return Math.round(box.y + box.height);
+    };
+    for (const height of [960, 660]) {
+        await page.setViewportSize({ width: 1400, height });
+        await expect.poll(() => bottom('#show-answer')).toBeGreaterThan(height - 30);
+        await expect.poll(() => clipped('front')).toBe(false);
+    }
+    const place = await bottom('#show-answer');
+    for (let n = 1; n <= 4; n++) {
+        await expect(page.locator('#cards-position')).toHaveText(String(n));
+        // The card before was turned and had more height than this side gets.
+        await expect.poll(() => clipped('front')).toBe(false);
+        expect(await bottom('#show-answer')).toBe(place);
+        await page.click('#show-answer');
+        await expect(page.locator('#next-card')).toBeVisible();
+        expect(await bottom('#next-card')).toBe(place);
+        await page.click('#next-card');
+    }
+    await expect(page.locator('#feedback')).toBeVisible();
 });
 
 /** The number key shown on a matching tile. */
@@ -363,7 +428,7 @@ test('a round by keyboard: answers, confidence, rating, and the card box at the 
             await page.keyboard.press('Space');
             await expect(page.locator('#answer-verdict')).toContainText('Noch nicht richtig');
             const toggle = page.locator('#mc-explanations-toggle');
-            await expect(toggle).toContainText('Warum nicht 4 Bit?');
+            await expect(toggle).toContainText('Erklärung');
             await page.keyboard.press('e');
             // The row already says it was wrong; the text does not repeat it.
             await expect(page.locator('.mc-incorrect-selected .option-explanation')).toHaveText(
