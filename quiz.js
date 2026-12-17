@@ -1530,6 +1530,20 @@ function solutionSummary() {
     return `Gemeinsam ${percentOf([{ sum, count: players.length }])} % richtig`;
 }
 
+/**
+ * How many players chose something: a small number for the teacher, who
+ * decides by it how much to talk about the question.
+ * @param {number} count
+ * @returns {HTMLElement}
+ */
+function votesCount(count) {
+    const el = make('span', 'solution-votes');
+    const seen = make('span', '', `${count}×`);
+    seen.setAttribute('aria-hidden', 'true');
+    el.append(seen, make('span', 'sr-only', `${count}-mal gewählt`));
+    return el;
+}
+
 /** Everyone's place after the round, and how many places they moved up. */
 function updatePlaces() {
     const sorted = getNonHostPlayers().toSorted((a, b) => b.score - a.score);
@@ -3764,7 +3778,7 @@ async function initializeHostFeatures(reconnectInfo) {
                 make('span', 'option-text', options[l]),
                 joint,
                 make('span', 'option-text', options[r]),
-                votesBar(made)
+                votesCount(made)
             );
             rows.push(li);
         }
@@ -3802,23 +3816,10 @@ async function initializeHostFeatures(reconnectInfo) {
                         make('span', 'sr-only', 'richtig')
                     );
                 }
-                li.append(letterBadge(index), text, votesBar(counts[index]));
+                li.append(letterBadge(index), text, votesCount(counts[index]));
                 return li;
             })
         );
-    }
-
-    /**
-     * How many players chose something, as a bar and a number.
-     * @param {number} count
-     * @returns {HTMLElement}
-     */
-    function votesBar(count) {
-        const bar = document.createElement('i');
-        bar.style.setProperty('--share', String((count / Math.max(1, answerers().length)) * 100));
-        const el = make('span', 'solution-votes');
-        el.append(bar, make('strong', '', String(count)));
-        return el;
     }
 
     /**

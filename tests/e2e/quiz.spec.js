@@ -381,11 +381,11 @@ test('a matching round: pairs on the phone, partial credit, results on both scre
         await expect(ben.locator('.answer-row[data-state="missed"]')).toHaveCount(2);
         const solution = host.locator('#host-current-options li');
         await expect(
-            solution.filter({ hasText: 'Italien' }).locator('.solution-votes strong')
-        ).toHaveText('2');
+            solution.filter({ hasText: 'Italien' }).locator('.solution-votes')
+        ).toContainText('2-mal gewählt');
         await expect(
-            solution.filter({ hasText: 'Deutschland' }).locator('.solution-votes strong')
-        ).toHaveText('1');
+            solution.filter({ hasText: 'Deutschland' }).locator('.solution-votes')
+        ).toContainText('1-mal gewählt');
         await expect(solution.filter({ hasText: 'Madrid' })).toHaveText(
             '„Madrid“ passt zu keinem Begriff.'
         );
