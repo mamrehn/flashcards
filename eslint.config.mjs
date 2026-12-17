@@ -8,6 +8,7 @@ import prettierPlugin from 'eslint-config-prettier';
 // Globals provided to browser bundles via <script> tags rather than imports:
 //   - JSZip / QRCode are self-hosted in vendor/
 //   - sanitize.js exposes sanitizeHTML/sanitizeParsedJSON/sanitizePlayerName
+//     (and its helpers for code in deck texts on globalThis)
 //   - logger.js exposes a no-op-in-prod debug logger
 //   - ui-dialog.js exposes uiDialog/uiConfirm/uiPrompt
 //   - ws-client.js exposes wsClient (quiz.js, poll.js)

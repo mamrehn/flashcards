@@ -1027,8 +1027,7 @@ function revealPodiumElement(el) {
  * Show a question's code snippet (the optional `code` field of a deck card) in
  * its <pre>, or hide the <pre> when the question has none. With a language
  * highlight.js knows (`codeLanguage`, e.g. "python", "csharp") the code is
- * highlighted and labelled; highlight.js escapes the source and only adds
- * <span class="hljs-…">. Otherwise textContent keeps it inert.
+ * highlighted and labelled. Otherwise textContent keeps it inert.
  * @param {HTMLElement|null} el
  * @param {unknown} code
  * @param {unknown} [language]
@@ -1036,22 +1035,13 @@ function revealPodiumElement(el) {
 function renderQuestionCode(el, code, language) {
     if (!el) return;
     const text = typeof code === 'string' ? code.trimEnd() : '';
-    const lang = typeof language === 'string' ? language.trim().toLowerCase() : '';
-    const definition = text && lang ? globalThis.hljs?.getLanguage(lang) : null;
-    let html = null;
-    if (definition) {
-        try {
-            html = globalThis.hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
-        } catch {
-            html = null;
-        }
-    }
-    if (html === null) {
+    const highlighted = globalThis.highlightCode(text, language);
+    if (highlighted) {
+        el.innerHTML = highlighted.html;
+        el.dataset.language = highlighted.label;
+    } else {
         el.textContent = text;
         delete el.dataset.language;
-    } else {
-        el.innerHTML = html;
-        el.dataset.language = definition.name || lang;
     }
     el.classList.toggle('hidden', !text);
 }
@@ -1680,6 +1670,18 @@ function letterBadge(index) {
 }
 
 /**
+ * The text of an answer option, its code highlighted.
+ * @param {string} option
+ * @param {unknown} language - the question's `codeLanguage`
+ * @returns {HTMLSpanElement}
+ */
+function optionTextSpan(option, language) {
+    const span = make('span', 'option-text');
+    span.append(globalThis.codeText(option, language));
+    return span;
+}
+
+/**
  * @param {string} text
  * @param {'found'|'missed'|'extra'|'plain'} state
  * @returns {HTMLLIElement}
@@ -1687,7 +1689,7 @@ function letterBadge(index) {
 function answerRow(text, state) {
     const li = make('li', 'answer-row');
     li.dataset.state = state;
-    li.append(make('span', 'option-text', text));
+    li.append(optionTextSpan(text, playerCurrentCodeLanguage));
     const words = { found: 'gefunden', missed: 'hat gefehlt', extra: 'passt nicht' };
     if (words[state]) {
         const word = make('small', '', words[state]);
@@ -1823,7 +1825,7 @@ function answerListHtml(q) {
     return q.options
         .map(
             (o, i) =>
-                `<li class="${correctSet.has(i) ? 'is-correct' : ''}">${sanitizeHTML(o)}${correctSet.has(i) ? '<span class="sr-only"> (richtig)</span>' : ''}</li>`
+                `<li class="${correctSet.has(i) ? 'is-correct' : ''}">${optionTextSpan(o, q.codeLanguage).innerHTML}${correctSet.has(i) ? '<span class="sr-only"> (richtig)</span>' : ''}</li>`
         )
         .join('');
 }
@@ -3716,7 +3718,7 @@ async function initializeHostFeatures(reconnectInfo) {
      */
     function renderHostQuestionBody(question, revealed) {
         const options = question.shuffledOptions || question.options;
-        const { liveMatching } = question;
+        const { liveMatching, codeLanguage } = question;
         hostCurrentOptionsEl.classList.toggle('host-matching', Boolean(liveMatching));
         setMatchingColumns(
             hostCurrentOptionsEl,
@@ -3732,7 +3734,7 @@ async function initializeHostFeatures(reconnectInfo) {
             hostCurrentOptionsEl.replaceChildren(
                 ...options.map((option, index) => {
                     const li = document.createElement('li');
-                    li.append(letterBadge(index), make('span', 'option-text', option));
+                    li.append(letterBadge(index), optionTextSpan(option, codeLanguage));
                     return li;
                 })
             );
@@ -3808,8 +3810,8 @@ async function initializeHostFeatures(reconnectInfo) {
         hostCurrentOptionsEl.replaceChildren(
             ...options.map((option, index) => {
                 const li = make('li', right.has(index) ? 'right' : '');
-                const text = make('span', 'solution-text option-text');
-                text.append(textSpan(option));
+                const text = make('span', 'solution-text');
+                text.append(optionTextSpan(option, question.codeLanguage));
                 if (right.has(index)) {
                     text.append(
                         globalThis.symbols.levelMark(3, 64, 'check'),
@@ -4338,6 +4340,7 @@ let playerCurrentId = null;
 let isPlayerInitialized = false;
 let playerTimerInterval = null;
 let playerCurrentQuestionOptions = [];
+let playerCurrentCodeLanguage = '';
 // Layout of the current question when it is a matching round (see
 // matchingLayoutOf), else null.
 let playerCurrentMatching = null;
@@ -5042,6 +5045,7 @@ function initializePlayerFeatures(reconnectInfo) {
 
                 case 'question': {
                     playerCurrentQuestionOptions = msg.options;
+                    playerCurrentCodeLanguage = msg.codeLanguage;
                     selectedAnswers = [];
                     playerCurrentQuestionIndex = msg.index;
                     playerCurrentRound = {
@@ -5401,7 +5405,7 @@ function initializePlayerFeatures(reconnectInfo) {
         letter.setAttribute('aria-hidden', 'true');
         const tick = make('span', 'option-tick');
         tick.append(globalThis.symbols.icon('check', 20, 4));
-        btn.append(letter, make('span', 'option-text', option), tick);
+        btn.append(letter, optionTextSpan(option, playerCurrentCodeLanguage), tick);
         btn.setAttribute('aria-pressed', 'false');
         btn.addEventListener('click', () => {
             const pos = selectedAnswers.indexOf(index);

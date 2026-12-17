@@ -361,6 +361,50 @@ test('the card fills the window: no clipped answers, the main button never moves
     await expect(page.locator('#feedback')).toBeVisible();
 });
 
+test('multiple choice: options can be programs', async ({ device }, testInfo) => {
+    const deck = testInfo.outputPath('programs.json');
+    fs.writeFileSync(
+        deck,
+        JSON.stringify({
+            cards: [
+                {
+                    question: 'Welches Programm gibt 1 aus?',
+                    codeLanguage: 'python',
+                    options: [
+                        '```\nif True:\n    print(1)\n```',
+                        '```\nx = "<b>1</b>"\n```',
+                        'Keines, `print` fehlt',
+                    ],
+                    correct: [0],
+                    explanations: { 2: 'Doch, `print(1)` steht da.' },
+                },
+            ],
+        })
+    );
+    const page = await device('cards', STATIC);
+    await page.goto('/cards.html');
+    await page.setInputFiles('#file-input', deck);
+
+    for (const side of ['#options-container', '#options-container-back']) {
+        const option = (text) =>
+            page.locator(`${side} .option-item`).filter({ hasText: text }).locator('.option-text');
+        // Highlighted, with its line break, and never read as HTML.
+        await expect(option('True').locator('.code-block .hljs-keyword')).toHaveText('if');
+        expect(await option('True').locator('.code-block').textContent()).toBe('if True:\n    print(1)');
+        expect(await option('x =').textContent()).toBe('x = "<b>1</b>"');
+        await expect(option('Keines')).toHaveText('Keines, print fehlt');
+        if (side === '#options-container') {
+            await option('True').click();
+            await page.click('#show-answer');
+        }
+    }
+    await expect(page.locator('#answer-verdict')).toContainText('Richtig');
+    await expect(page.locator('#options-container-back .explain-btn')).toHaveAttribute(
+        'aria-label',
+        'Erklärung zu Keines, print fehlt'
+    );
+});
+
 /** The number key shown on a matching tile. */
 const tileKey = (page, col, text) =>
     page

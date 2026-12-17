@@ -184,8 +184,20 @@ test('a code snippet reaches the host screen and the phones, line breaks intact'
                 await expect(page.locator(`${selector} .hljs-keyword`).first()).toHaveText('for');
                 await expect(page.locator(selector)).toHaveAttribute('data-language', 'Python');
             }
+        } else {
+            // One of the options of the other question is a program.
+            for (const screen of ['#host-current-options', '#player-question']) {
+                const option = (screen === '#player-question' ? mia : host)
+                    .locator(screen)
+                    .locator('.option-text .code-block');
+                await expect(option.locator('.hljs-keyword')).toHaveText('if');
+                expect(await option.textContent()).toBe('if True:\n    print(1)');
+            }
         }
         await answer(mia);
+        if (!expected) {
+            await expect(host.locator('.solution-text .code-block')).toBeVisible();
+        }
         if (n === 1) {
             await nextQuestion(host);
         }

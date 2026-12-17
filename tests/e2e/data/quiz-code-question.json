@@ -1,7 +1,7 @@
 {
     "meta": {
         "name": "E2E-Quiz mit Code",
-        "description": "One question with a code snippet, one without, for the end-to-end tests."
+        "description": "One question with a code snippet, one with code as options, for the end-to-end tests."
     },
     "cards": [
         {
@@ -12,9 +12,15 @@
             "correct": [0]
         },
         {
-            "question": "Welche sind Primzahlen?",
-            "options": ["2", "4", "7", "9"],
-            "correct": [0, 2]
+            "question": "Was gibt 1 aus?",
+            "options": [
+                "```\nif True:\n    print(1)\n```",
+                "`print(2)`",
+                "`print(\"eins\")`",
+                "`print(3 - 2)`"
+            ],
+            "correct": [0, 3],
+            "codeLanguage": "python"
         }
     ]
 }

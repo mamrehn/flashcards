@@ -87,6 +87,23 @@ A deck is JSON with a `meta` block and a `cards` array. Free-text and multiple-c
 
 Any card may carry an optional `code` string (for example `"for i in range(3):\n    print(i)"`). It is shown under the question as a monospace block that keeps line breaks and indentation, in the study app and in the quiz. Add `codeLanguage` (`"python"`, `"csharp"`, or any other [highlight.js](https://highlightjs.org/) name in the bundled common build) to get syntax highlighting and a language label; without it the code stays plain text. A card is identified by its question text, so cards that share a stem such as "Was gibt der Code aus?" still need distinct questions.
 
+Options can be code as well, so a question such as "Welche Programme geben Hose aus?" needs no "Programm A" to "Programm D" that point to a long snippet above. Put code in backticks, or fence several lines:
+
+````json
+{
+    "question": "Welche Programme geben den Text Hose mithilfe einer Variablen aus?",
+    "codeLanguage": "python",
+    "options": [
+        "```\nprint(\"Hose\")\n```",
+        "```\nkleidung = \"Hose\"\nprint(kleidung)\n```",
+        "Keines, `print` braucht immer eine Variable"
+    ],
+    "correct": [1]
+}
+````
+
+A fence may name its own language (` ```csharp `), otherwise the card's `codeLanguage` applies. Explanations of options take the same marks. The rest of Markdown is shown as it is, because `*` and `_` are part of what the decks are about (`200*100`, `snake_case`). In the quiz an option may have up to 500 characters, marks included.
+
 A free-text card may list other correct answers in `accept` (for example `["return wert <= oben and wert >= unten"]`). A typed answer that matches `answer` or one of them, ignoring case, extra spaces and trailing punctuation, is graded correct automatically; anything else goes to self-grading.
 
 A `.zip` deck bundles one or more `.json` files; the library manifest is regenerated on each deploy by [scripts/build-library-manifest.js](scripts/build-library-manifest.js).

@@ -3909,22 +3909,23 @@ function cardCodeLanguage(card) {
 /**
  * A card's code as highlighted HTML plus the language name for the label
  * ("Python", "C#"), or null when it has no code or no known language.
- * highlight.js escapes the source text and only adds <span class="hljs-…">.
  * @param {object} card
  * @returns {{html: string, label: string} | null}
  */
 function highlightedCode(card) {
-    const code = cardCode(card);
-    const language = cardCodeLanguage(card);
-    if (!code || !language) return null;
-    try {
-        return {
-            html: globalThis.hljs.highlight(code, { language, ignoreIllegals: true }).value,
-            label: globalThis.hljs.getLanguage(language).name || language,
-        };
-    } catch {
-        return null;
-    }
+    return globalThis.highlightCode(cardCode(card), cardCodeLanguage(card));
+}
+
+/**
+ * A text of a card as HTML, its code highlighted (for the book view).
+ * @param {unknown} text
+ * @param {object} card
+ * @returns {string}
+ */
+function codeHTML(text, card) {
+    const box = document.createElement('span');
+    box.append(globalThis.codeText(text, card.codeLanguage));
+    return box.innerHTML;
 }
 
 /**
@@ -4220,7 +4221,7 @@ function updateCardContent(card) {
             keyHint.textContent = String(index + 1);
             const optionText = document.createElement('span');
             optionText.className = 'option-text';
-            optionText.textContent = option;
+            optionText.append(globalThis.codeText(option, card.codeLanguage));
             label.append(tick, optionText, keyHint);
 
             optionItem.append(checkbox);
@@ -4376,10 +4377,11 @@ function setMatchingColumns(container, lefts, rights) {
 
 /**
  * @param {unknown[]} texts
- * @returns {number} length of the longest one
+ * @returns {number} length of the longest one; of code its longest line
  */
 function longestText(texts) {
-    return Math.max(0, ...texts.map((t) => String(t).length));
+    const lines = texts.flatMap((t) => globalThis.textWithoutMarks(t).split('\n'));
+    return Math.max(0, ...lines.map((line) => line.length));
 }
 
 /**
@@ -4436,7 +4438,7 @@ function renderChoiceResult(card, shown) {
 
         const textEl = document.createElement('span');
         textEl.className = 'option-text';
-        textEl.textContent = text;
+        textEl.append(globalThis.codeText(text, card.codeLanguage));
         const statusEl = document.createElement('span');
         statusEl.className = 'option-status';
         statusEl.textContent = status;
@@ -4446,9 +4448,9 @@ function renderChoiceResult(card, shown) {
         if (explanation) {
             const box = document.createElement('div');
             box.className = 'option-explanation';
-            box.textContent = plainExplanation(explanation);
+            box.append(globalThis.codeText(plainExplanation(explanation), card.codeLanguage));
             row.classList.add('explained');
-            row.append(explainButton(row, text), box);
+            row.append(explainButton(row, globalThis.textWithoutMarks(text)), box);
         }
         optionsContainerBack.append(row);
     }
@@ -4614,10 +4616,10 @@ function showAnswer() {
         markAnswer(score);
         nextCardBtn.hidden = false;
     } else if (isMultipleChoice) {
-        const shown = [...optionsContainer.querySelectorAll('.option-item')].map((item) => ({
-            index: Number.parseInt(item.dataset.index),
-            text: item.querySelector('.option-text').textContent,
-        }));
+        const shown = [...optionsContainer.querySelectorAll('.option-item')].map((item) => {
+            const index = Number.parseInt(item.dataset.index);
+            return { index, text: card.options[index] };
+        });
         renderChoiceResult(card, shown);
 
         const found = card.correct.filter((index) => selectedOptionIndices.includes(index)).length;
@@ -6202,10 +6204,10 @@ function openBookView(cardsToShow, title) {
             for (let j = 0; j < card.options.length; j++) {
                 const isCorrect = card.correct && card.correct.includes(j);
                 html += `<div class="book-option ${isCorrect ? 'book-option-correct' : 'book-option-wrong'}">`;
-                html += `${globalThis.symbols.icon(isCorrect ? 'check' : 'cross', 18, 3).outerHTML} <span>${isCorrect ? '<span class="sr-only">Richtig: </span>' : ''}${sanitizeHTML(card.options[j])}</span>`;
+                html += `${globalThis.symbols.icon(isCorrect ? 'check' : 'cross', 18, 3).outerHTML} <span>${isCorrect ? '<span class="sr-only">Richtig: </span>' : ''}${codeHTML(card.options[j], card)}</span>`;
                 html += '</div>';
                 if (card.explanations && card.explanations[String(j)]) {
-                    html += `<div class="book-option-explanation">${sanitizeHTML(plainExplanation(card.explanations[String(j)]))}</div>`;
+                    html += `<div class="book-option-explanation">${codeHTML(plainExplanation(card.explanations[String(j)]), card)}</div>`;
                 }
             }
             html += '</div>';
@@ -6272,10 +6274,12 @@ function csvRow(card) {
         // Matching: the answer is the list of pairs.
         answer = pairsAsText(card.pairs, '; ');
     } else if (Array.isArray(card.options)) {
-        options = card.options.join('; ');
-        correctOptions = (card.correct || []).map((i) => card.options[i]).join('; ');
+        const plain = card.options.map((option) => globalThis.textWithoutMarks(option));
+        options = plain.join('; ');
+        correctOptions = (card.correct || []).map((i) => plain[i]).join('; ');
         const perOption = Object.entries(card.explanations || {}).map(
-            ([idx, text]) => `${card.options[Number.parseInt(idx)] || idx}: ${text}`
+            ([idx, text]) =>
+                `${plain[Number.parseInt(idx)] || idx}: ${globalThis.textWithoutMarks(text)}`
         );
         explanations = [...perOption, card.explanation];
     } else {
@@ -6310,6 +6314,22 @@ function exportToAnki() {
 }
 
 /**
+ * A text of the deck for an Anki field, its code in <code> or <pre>.
+ * @param {unknown} text
+ * @returns {string}
+ */
+function ankiCode(text) {
+    const tags = { code: 'code', block: 'pre' };
+    return globalThis
+        .codeParts(text)
+        .map(({ kind, text: part }) => {
+            const field = escapeAnkiField(part);
+            return tags[kind] ? `<${tags[kind]}>${field}</${tags[kind]}>` : field;
+        })
+        .join('');
+}
+
+/**
  * One Anki note (Front, Back, Extra, Tags) of a book-view card. Multiple
  * choice puts its options on the front and the correct ones on the back.
  * @param {object} card
@@ -6325,11 +6345,11 @@ function ankiLine(card) {
     } else if (Array.isArray(card.pairs)) {
         back = escapeAnkiField(pairsAsText(card.pairs, '\n'));
     } else if (Array.isArray(card.options)) {
-        const option = (i) => `${optionLetter(i)}) ${escapeAnkiField(card.options[i])}`;
+        const option = (i) => `${optionLetter(i)}) ${ankiCode(card.options[i])}`;
         front += '<br><br>' + card.options.map((_, i) => option(i)).join('<br>');
         back = (card.correct || []).map((i) => option(i)).join('<br>');
         extras = Object.entries(card.explanations || {}).map(
-            ([idx, text]) => `${optionLetter(idx)}: ${escapeAnkiField(text)}`
+            ([idx, text]) => `${optionLetter(idx)}: ${ankiCode(text)}`
         );
     } else {
         back = escapeAnkiField(card.answer || '');

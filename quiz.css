@@ -469,6 +469,33 @@
     min-width: 0;
 }
 
+.solution-text .option-text {
+    padding-right: 0;
+}
+
+/* Code as an answer: monospace runs wide, so it gets a smaller type. Its lines
+   stay whole as long as the type can shrink (quiz.js: fitStage). */
+.host-options .code {
+    font-size: 0.8em;
+}
+.host-options .option-text:has(.code-block) {
+    padding-right: 0;
+}
+.host-options .code-block {
+    padding-right: calc(24 * var(--u));
+}
+.whole-words .code-block {
+    width: max-content;
+    white-space: pre;
+}
+/* Programs are tall: two columns as during the question, so the type stays big. */
+[data-phase='solution'] .host-options:has(.code-block) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.option-btn .code {
+    font-size: 0.85em;
+}
+
 /* icons.js sets pixels; on the board everything scales with the type. */
 .solution-text .level-mark {
     width: 1em !important;
@@ -1578,6 +1605,24 @@
 .answer-row .option-text {
     flex: 1;
     padding: 6px 10px 6px 14px;
+}
+
+/* Code needs the whole width: the result goes above it. */
+.answer-row:has(small):has(.code) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+}
+.answer-row:has(.code) .option-letter {
+    grid-row: 1 / 3;
+}
+.answer-row:has(.code) small {
+    grid-area: 1 / 2;
+    padding: 8px 14px 0;
+}
+.answer-row:has(small) .option-text:has(.code) {
+    grid-area: 2 / 2;
+    padding-block: 2px 8px;
 }
 
 .answer-row small {

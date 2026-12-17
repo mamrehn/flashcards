@@ -269,46 +269,73 @@
     color: var(--text-muted);
 }
 
+/* Code inside a text of the deck, mostly an answer option (sanitize.js:
+   codeText): a piece of a line, or a block that keeps its lines. Long lines
+   wrap here, a tile to tap must not scroll. */
+.code {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+    font-weight: 500;
+    hyphens: none;
+}
+
+.code-block {
+    display: block;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    tab-size: 4;
+}
+
+.code-block:not(:first-child) {
+    margin-top: 0.3em;
+}
+
+/* The colours of the tokens are made for a plain surface, not for ink. */
+.selected .code span {
+    color: inherit;
+}
+
 /* Token colours for highlight.js output. Keywords are also semi-bold and
    comments italic, so the structure does not depend on colour alone. */
-.card-code .hljs-keyword,
-.card-code .hljs-tag,
-.card-code .hljs-name,
-.card-code .hljs-selector-tag {
+:is(.card-code, .code) .hljs-keyword,
+:is(.card-code, .code) .hljs-tag,
+:is(.card-code, .code) .hljs-name,
+:is(.card-code, .code) .hljs-selector-tag {
     color: var(--code-keyword);
     font-weight: 600;
 }
 
-.card-code .hljs-string,
-.card-code .hljs-regexp,
-.card-code .hljs-template-tag {
+:is(.card-code, .code) .hljs-string,
+:is(.card-code, .code) .hljs-regexp,
+:is(.card-code, .code) .hljs-template-tag {
     color: var(--code-string);
 }
 
-.card-code .hljs-comment,
-.card-code .hljs-quote {
+:is(.card-code, .code) .hljs-comment,
+:is(.card-code, .code) .hljs-quote {
     color: var(--code-comment);
     font-style: italic;
 }
 
-.card-code .hljs-number,
-.card-code .hljs-literal,
-.card-code .hljs-symbol,
-.card-code .hljs-variable {
+:is(.card-code, .code) .hljs-number,
+:is(.card-code, .code) .hljs-literal,
+:is(.card-code, .code) .hljs-symbol,
+:is(.card-code, .code) .hljs-variable {
     color: var(--code-number);
 }
 
-.card-code .hljs-built_in,
-.card-code .hljs-type,
-.card-code .hljs-meta,
-.card-code .hljs-title.class_ {
+:is(.card-code, .code) .hljs-built_in,
+:is(.card-code, .code) .hljs-type,
+:is(.card-code, .code) .hljs-meta,
+:is(.card-code, .code) .hljs-title.class_ {
     color: var(--code-builtin);
 }
 
-.card-code .hljs-title,
-.card-code .hljs-attr,
-.card-code .hljs-attribute,
-.card-code .hljs-section {
+:is(.card-code, .code) .hljs-title,
+:is(.card-code, .code) .hljs-attr,
+:is(.card-code, .code) .hljs-attribute,
+:is(.card-code, .code) .hljs-section {
     color: var(--code-title);
 }
 

@@ -1034,6 +1034,18 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     outline-offset: 2px;
 }
 
+/* On a tinted row code gets its plain surface back, for the contrast. */
+:is(.mc-correct-selected, .mc-solution, .mc-incorrect-selected) .code-block {
+    margin-block: 2px;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-color);
+}
+
+:is(.mc-correct-selected, .mc-solution, .mc-incorrect-selected) .code:not(.code-block) span {
+    color: inherit;
+}
+
 /* The same options with their result. */
 #options-container-back .option-item {
     position: relative;
@@ -2793,6 +2805,24 @@ body:has(#feedback:not(.hidden)) .container {
     }
     .identify-photo {
         height: 120px;
+    }
+}
+
+/* Code needs the whole width of a phone: the result goes above it. */
+@media (max-width: 599px) {
+    #options-container-back .option-item:not(.mc-neutral):has(.option-text .code) {
+        .option-status {
+            grid-area: 1 / 2;
+        }
+        .option-text {
+            grid-area: 2 / 2 / 3 / -1;
+        }
+    }
+    #options-container-back .mc-neutral .option-text {
+        grid-area: 1 / 2 / 2 / 4;
+    }
+    #options-container-back .explain-btn {
+        grid-area: 1 / 4;
     }
 }
 

@@ -8,6 +8,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { codeParts, textWithoutMarks } = require('../sanitize.js');
 
 const {
     projectSR,
@@ -543,6 +544,51 @@ test('exports: matching pairs and identify names are not lost', () => {
         explanation: 'Weil.',
     };
     assert.deepEqual(csvRow(mc).slice(1, 5), ['', 'a: nein; Weil.', 'a; b', 'b']);
+});
+
+test('deck texts are split at `inline` code and fenced blocks, nothing else', () => {
+    const block = '```python\nif x:\n    print(x)\n```';
+    assert.deepEqual(codeParts(block), [
+        { kind: 'block', text: 'if x:\n    print(x)', language: 'python' },
+    ]);
+    assert.deepEqual(codeParts('```\na\n\nb\n```')[0].text, 'a\n\nb');
+    assert.deepEqual(codeParts('Mit `push`, wie in JavaScript'), [
+        { kind: 'text', text: 'Mit ' },
+        { kind: 'code', text: 'push' },
+        { kind: 'text', text: ', wie in JavaScript' },
+    ]);
+    assert.equal(textWithoutMarks(`Erst\n${block}\ndann`), 'Erst\nif x:\n    print(x)\ndann');
+    // All of this is content of real decks, not Markdown.
+    for (const text of [
+        '200*100',
+        '/* Tür */',
+        '**kwargs',
+        'a_b_c',
+        '# Kommentar',
+        'ein ` allein',
+    ]) {
+        assert.deepEqual(codeParts(text), [{ kind: 'text', text }]);
+    }
+    assert.deepEqual(codeParts(null), []);
+});
+
+test('exports show the code of an option without its marks', (t) => {
+    const card = {
+        question: 'Welche?',
+        options: ['```\na = 1\nprint(a)\n```', 'Mit `push`'],
+        correct: [0],
+        explanations: { 1: '`push` gibt es nicht.' },
+    };
+    assert.deepEqual(csvRow(card).slice(2, 5), [
+        'Mit push: push gibt es nicht.',
+        'a = 1\nprint(a); Mit push',
+        'a = 1\nprint(a)',
+    ]);
+    globalThis.sanitizeHTML = (x) => x;
+    t.after(() => delete globalThis.sanitizeHTML);
+    const [, back, extra] = ankiLine(card).split('\t');
+    assert.equal(back, 'A) <pre>a = 1<br>print(a)</pre>');
+    assert.equal(extra, 'B: <code>push</code> gibt es nicht.');
 });
 
 test('Anki export escapes text, since the file is declared as HTML', (t) => {
