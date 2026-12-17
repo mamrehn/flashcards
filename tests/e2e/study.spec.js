@@ -246,6 +246,14 @@ test('matching: a used statement leaves its column, a reusable term stays', asyn
     await expect(page.locator('.matching-unpaired-section')).toBeVisible();
 });
 
+/**
+ * @param {import('@playwright/test').Locator} locator
+ * @returns {Promise<number>} its place in the layout, also while the card turns
+ */
+function top(locator) {
+    return locator.evaluate((el) => el.offsetTop);
+}
+
 test('multiple choice: tapping the option text toggles it exactly once', async ({
     device,
 }, testInfo) => {
@@ -288,7 +296,11 @@ test('multiple choice: tapping the option text toggles it exactly once', async (
     const toggle = page.locator('#mc-explanations-toggle');
     await expect(explanation).toBeHidden();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // It acts on the options, so it stands above them and stays where it is.
+    const place = await top(toggle);
+    expect(place).toBeLessThan(await top(back));
     await toggle.click();
+    expect(await top(toggle)).toBe(place);
     await expect(explanation).toHaveText('7 ist nur durch 1 und 7 teilbar.');
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(toggle).toContainText('ausblenden');
@@ -302,6 +314,42 @@ test('multiple choice: tapping the option text toggles it exactly once', async (
     await page.keyboard.press('e');
     await expect(open).toHaveCount(2);
     await expect(back.locator('.mc-correct-selected .option-status')).toHaveText('gefunden');
+});
+
+test('a mistake that is put right: the magnifier gets its tick, then it is a plain "Richtig"', async ({
+    device,
+}, testInfo) => {
+    const deck = testInfo.outputPath('one-mistake.json');
+    fs.writeFileSync(
+        deck,
+        JSON.stringify({
+            cards: [{ question: 'Was ist 1 Byte?', options: ['8 Bit', '4 Bit'], correct: [0] }],
+        })
+    );
+    const page = await device('cards', STATIC);
+    await page.goto('/cards.html');
+    await page.setInputFiles('#file-input', deck);
+    const verdict = page.locator('#answer-verdict');
+    const answer = async (text) => {
+        await page.locator('#options-container .option-item', { hasText: text }).click();
+        await page.click('#show-answer');
+    };
+
+    await answer('4 Bit');
+    await expect(verdict).toHaveText('Noch nicht richtig');
+    await expect(verdict.locator('.solved-mark')).toHaveCount(0);
+    await page.click('#next-card');
+    await page.click('#restart-btn');
+
+    await answer('8 Bit');
+    await expect(verdict).toHaveText('Fehler behoben!');
+    await expect(verdict.locator('.solved-mark.draw')).toBeVisible();
+    await page.click('#next-card');
+    await page.click('#restart-btn');
+
+    await answer('8 Bit');
+    await expect(verdict).toHaveText('Richtig');
+    await expect(verdict.locator('.solved-mark')).toHaveCount(0);
 });
 
 test('the card fills the window: no clipped answers, the main button never moves', async ({
@@ -390,7 +438,9 @@ test('multiple choice: options can be programs', async ({ device }, testInfo) =>
             page.locator(`${side} .option-item`).filter({ hasText: text }).locator('.option-text');
         // Highlighted, with its line break, and never read as HTML.
         await expect(option('True').locator('.code-block .hljs-keyword')).toHaveText('if');
-        expect(await option('True').locator('.code-block').textContent()).toBe('if True:\n    print(1)');
+        expect(await option('True').locator('.code-block').textContent()).toBe(
+            'if True:\n    print(1)'
+        );
         expect(await option('x =').textContent()).toBe('x = "<b>1</b>"');
         await expect(option('Keines')).toHaveText('Keines, print fehlt');
         if (side === '#options-container') {
@@ -405,7 +455,12 @@ test('multiple choice: options can be programs', async ({ device }, testInfo) =>
     );
 });
 
-/** The number key shown on a matching tile. */
+/**
+ * The number key shown on a matching tile.
+ * @param page
+ * @param col
+ * @param text
+ */
 const tileKey = (page, col, text) =>
     page
         .locator(`#matching-${col}-col .matching-item`, { hasText: text })

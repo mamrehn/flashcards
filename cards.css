@@ -598,8 +598,7 @@ body:not(.has-decks)
     display: none;
 }
 
-details[open] > summary > svg:last-child,
-.explanation-summary[aria-expanded='true'] > svg:last-child {
+details[open] > summary > svg:last-child {
     transform: rotate(180deg);
 }
 
@@ -851,11 +850,14 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
 }
 .beside > .options-container:not(.hidden) {
     display: flex;
+    grid-area: 4 / 2 / 6 / 3;
+    align-self: start;
+}
+.beside > .explanations-toggle:not([hidden]) {
     grid-area: 4 / 2;
 }
-.beside > .explanation-summary {
+.beside > .explanations-toggle:not([hidden]) ~ .options-container:not(.hidden) {
     grid-area: 5 / 2;
-    align-self: start;
 }
 
 /* Step one: less air. */
@@ -892,7 +894,9 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
 }
 .snug .explanation-summary {
     min-height: 44px;
-    margin-top: 6px;
+}
+.snug .explanations-toggle {
+    margin-top: -8px;
 }
 
 /* Step two: smaller type, the last bit of air. */
@@ -1140,6 +1144,39 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     cursor: auto;
 }
 
+/* Acts on all options at once: plain underlined text at their right edge,
+   above their own arrows. No box and no single arrow, so it never reads as
+   one more answer. */
+.explanations-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    min-height: 44px;
+    margin: -6px 0 0 auto;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--mode-text);
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.explanations-toggle[hidden] {
+    display: none;
+}
+.explanations-toggle .explanation-label {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.explanations-toggle-icon {
+    display: grid;
+}
+.explanations-toggle:focus-visible {
+    outline: 3px solid var(--mode-text);
+    border-radius: var(--radius-sm);
+}
+
 .mc-card-explanation {
     padding: 10px 14px;
     border-radius: var(--radius-md);
@@ -1153,7 +1190,6 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     width: 100%;
     min-height: 46px;
     box-sizing: border-box;
-    margin-top: 10px;
     padding: 6px 14px;
     border: 0;
     border-radius: var(--radius-md);
@@ -1183,10 +1219,6 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     background: var(--mode-well);
 }
 
-#text-explanation-container .explanation-summary {
-    margin-top: 0;
-}
-
 .explanation-content {
     padding: 0 14px 14px;
     line-height: 1.5;
@@ -1210,6 +1242,17 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
 
 .answer-verdict-detail {
     margin-left: auto;
+}
+
+/* Solved after a mistake: the card turns with the magnifier, then the tick
+   is drawn into its lens (cards.js: markAnswer). */
+.solved-tick {
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 1.2;
+}
+.solved-mark.draw .solved-tick {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 0.45s ease-out;
 }
 
 .calibration-cue {

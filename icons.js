@@ -5,6 +5,7 @@
  *                                   up to 40 px so it stays legible when small
  *   symbols.typeIcon(type, size)  – multiple choice, free text, matching
  *   symbols.levelMark(level, px)  – round mark: how well something sits (0–3)
+ *   symbols.solvedMark(px)        – right after a mistake: magnifier with a tick
  * All of them are decorative (aria-hidden): the text beside them carries the
  * meaning. The colours come from theme.css.
  */
@@ -25,6 +26,10 @@
         down: 'M6 9l6 6 6-6',
         up: 'M6 15l6-6 6 6',
         search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.5 4.5',
+        // Small lens, long handle: in a 24 px mark 'search' looks like a Q.
+        lens: 'M9 2.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM13.5 13l8.5 8.5',
+        unfold: 'M7 9.5l5-5 5 5M7 14.5l5 5 5-5',
+        fold: 'M7 4.5l5 5 5-5M7 19.5l5-5 5 5',
         undo: 'M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9',
         link: 'M8 12h8',
         info: 'M12 11v6M12 7v.2',
@@ -179,7 +184,7 @@
     /**
      * @param {0|1|2|3} level
      * @param {number} [px] - diameter
-     * @param {string} [sign] - another icon, e.g. 'cross' for a wrong answer
+     * @param {string} [sign] - another icon, e.g. 'lens' for a wrong answer
      * @returns {HTMLSpanElement}
      */
     function levelMark(level, px = 26, sign = LEVEL_ICONS[level]) {
@@ -192,7 +197,31 @@
         return mark;
     }
 
-    globalThis.symbols = { icon, deckSign, deckIcon, typeIcon, levelMark, LEVEL_ICONS };
+    /**
+     * The magnifier of a wrong answer with a tick in its lens: looked again,
+     * found the mistake. The tick is a path of its own, so a page can draw it
+     * last (cards.css: .solved-mark).
+     * @param {number} [px] - diameter
+     * @returns {HTMLSpanElement}
+     */
+    function solvedMark(px = 38) {
+        const mark = levelMark(3, px);
+        mark.classList.add('solved-mark');
+        const lens = '<path d="M10.5 2a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM17 17l5 5"/>';
+        const tick = '<path class="solved-tick" pathLength="1" d="M6.8 10.8l2.7 2.7 4.800-5.4"/>';
+        mark.replaceChildren(draw(lens + tick, Math.round(px * 0.64), 24, 2.5));
+        return mark;
+    }
+
+    globalThis.symbols = {
+        icon,
+        deckSign,
+        deckIcon,
+        typeIcon,
+        levelMark,
+        solvedMark,
+        LEVEL_ICONS,
+    };
 
     // Static markup asks for an icon with <i data-icon="check" data-size="20">.
     const fill = () => {

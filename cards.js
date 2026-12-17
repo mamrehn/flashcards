@@ -3848,7 +3848,7 @@ function evaluateIdentifyCard(card) {
                 : acceptedAnswers(card, cfg);
         const ok = userAnswer.length > 0 && accepted.has(normalizeAnswer(userAnswer));
         if (ok) {
-            setAnswerVerdict(3, 'Richtig');
+            setRightVerdict();
             markAnswer(true);
             recallRating.classList.add('hidden');
             nextCardBtn.hidden = false;
@@ -4423,7 +4423,7 @@ function renderChoiceResult(card, shown) {
         } else if (isPicked) {
             kind = 'mc-incorrect-selected';
             status = several ? 'passt nicht' : 'deine Wahl';
-            mark = levelMark(0, 24, 'cross');
+            mark = levelMark(0, 24, 'lens');
         } else if (isRight && several) {
             kind = 'mc-missed';
             status = 'hat gefehlt';
@@ -4503,10 +4503,13 @@ function setExplanationOpen(fold, open) {
 function labelExplanationsToggle() {
     const folds = [...optionsContainerBack.querySelectorAll('.explained')];
     const allOpen = folds.length > 0 && folds.every((fold) => fold.classList.contains('open'));
-    let label = folds.length === 1 ? 'Erklärung' : 'Alle Erklärungen';
-    if (allOpen) label += ' ausblenden';
+    const what = folds.length === 1 ? 'Erklärung' : 'Alle Erklärungen';
+    const label = `${what} ${allOpen ? 'ausblenden' : 'einblenden'}`;
     mcExplanationsToggle.setAttribute('aria-expanded', String(allOpen));
     mcExplanationsToggle.querySelector('.explanation-label').textContent = label;
+    mcExplanationsToggle
+        .querySelector('.explanations-toggle-icon')
+        .replaceChildren(globalThis.symbols.icon(allOpen ? 'fold' : 'unfold', 18));
 }
 
 /**
@@ -4530,22 +4533,21 @@ function explainButton(row, option) {
 }
 
 /**
- * The outcome in words, with its sign. Wrong is "Noch nicht richtig" in a soft
- * coral: the card simply comes again.
+ * The outcome in words, with its sign. Wrong is "Noch nicht richtig" with a
+ * magnifier in a soft coral: look here again, the card simply comes back.
  * @param {0|1|3|null} level - null clears it
  * @param {string} [text]
  * @param {string} [detail] - e.g. "2 von 3 gefunden"
+ * @param {HTMLElement} [mark] - instead of the mark of the level
  */
-function setAnswerVerdict(level, text = '', detail = '') {
+function setAnswerVerdict(level, text = '', detail = '', mark = null) {
     answerVerdictEl.replaceChildren();
     answerVerdictEl.classList.toggle('hidden', level === null);
     if (level === null) return;
     const word = document.createElement('strong');
     word.textContent = text;
-    answerVerdictEl.append(
-        globalThis.symbols.levelMark(level, 30, ['cross', 'wave', 'check', 'check'][level]),
-        word
-    );
+    const sign = ['lens', 'wave', 'check', 'check'][level];
+    answerVerdictEl.append(mark ?? globalThis.symbols.levelMark(level, 30, sign), word);
     if (detail) {
         const more = document.createElement('span');
         more.className = 'answer-verdict-detail';
@@ -4555,11 +4557,26 @@ function setAnswerVerdict(level, text = '', detail = '') {
 }
 
 /**
+ * Right. If the last answer to this card was not, the magnifier comes back
+ * with a tick in its lens: looked again, found it. Call it before markAnswer,
+ * which adds this answer to the history.
+ * @param {string} [detail]
+ */
+function setRightVerdict(detail) {
+    const last = spacedRepetitionData[getCardKey(cards[currentCardIndex])]?.history?.at(-1);
+    if (last < SR_PASS_SCORE) {
+        setAnswerVerdict(3, 'Fehler behoben!', detail, globalThis.symbols.solvedMark());
+    } else {
+        setAnswerVerdict(3, 'Richtig', detail);
+    }
+}
+
+/**
  * @param {number} score - 0–1
  * @param {string} [detail]
  */
 function setScoreVerdict(score, detail) {
-    if (score >= 0.999) setAnswerVerdict(3, 'Richtig', detail);
+    if (score >= 0.999) setRightVerdict(detail);
     else if (score > 0) setAnswerVerdict(1, 'Teilweise richtig', detail);
     else setAnswerVerdict(0, 'Noch nicht richtig');
 }
@@ -4659,7 +4676,7 @@ function showAnswer() {
             if (normalizeAnswer(userAnswer) === normalizeAnswer(card.answer)) {
                 userAnswerContainer.classList.add('hidden');
             }
-            setAnswerVerdict(3, 'Richtig');
+            setRightVerdict();
             markAnswer(true);
             recallRating.classList.add('hidden');
             nextCardBtn.hidden = false;
@@ -4766,7 +4783,7 @@ function addMatchingResult(kind, left, right, note = '') {
         mark.append(icon('check', 14, 3.6));
         joint.append(mark);
     } else {
-        joint.append(kind === 'correct' ? levelMark(3, 28, 'check') : levelMark(0, 28, 'cross'));
+        joint.append(kind === 'correct' ? levelMark(3, 28, 'check') : levelMark(0, 28, 'lens'));
     }
 
     const rightTile = document.createElement('div');
@@ -5037,7 +5054,17 @@ function markAnswer(scoreOrBool, { fromRating = false } = {}) {
 
     // Celebrate once the card has turned: the result first, then the
     // confetti from it — not both flying at the same moment.
-    if (isFullyCorrect && !fromRating) afterCardMoves(() => triggerConfetti('pop'));
+    if (isFullyCorrect && !fromRating) {
+        afterCardMoves(() => {
+            const solved = answerVerdictEl.querySelector('.solved-mark');
+            if (!solved) {
+                triggerConfetti('pop');
+                return;
+            }
+            solved.classList.add('draw');
+            later(() => triggerConfetti('pop'), SOLVED_MS);
+        });
+    }
 
     if (!fromRating) {
         recallRating.classList.add('hidden');
@@ -5075,6 +5102,8 @@ function showCalibrationCue(confidence, score) {
 
 /** How long a full-score self-rating celebrates before the next card. */
 const CLOSURE_MS = 750;
+/** The tick is drawn into the magnifier (cards.css: .solved-tick), then the confetti. */
+const SOLVED_MS = 600;
 /** A beat to see which rating was chosen before moving on. */
 const STAMP_MS = 250;
 /** The results screen settles before the round's celebration starts. */

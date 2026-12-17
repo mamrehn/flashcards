@@ -383,24 +383,26 @@
                                 <!-- Confidence vs. outcome, next to the result it refers to -->
                                 <p id="calibration-cue" class="calibration-cue" hidden></p>
 
-                                <!-- Multiple choice: every option with its result -->
-                                <div id="options-container-back" class="options-container hidden">
-                                    <!-- Filled by renderChoiceResult -->
-                                </div>
-                                <!-- Opt-in: per-option explanations stay folded until asked for -->
+                                <!-- Opt-in: per-option explanations stay folded until asked for.
+                                     Above the options and without a box: it acts on them, it
+                                     is not one of them. -->
                                 <button
                                     type="button"
                                     id="mc-explanations-toggle"
-                                    class="explanation-summary"
+                                    class="explanations-toggle"
                                     aria-expanded="false"
                                     aria-controls="options-container-back"
                                     hidden
                                 >
-                                    <i data-icon="bulb"></i>
+                                    <span class="explanations-toggle-icon"></span>
                                     <span class="explanation-label">Erklärungen</span>
                                     <kbd class="key">E</kbd>
-                                    <i data-icon="down" data-size="18"></i>
                                 </button>
+
+                                <!-- Multiple choice: every option with its result -->
+                                <div id="options-container-back" class="options-container hidden">
+                                    <!-- Filled by renderChoiceResult -->
+                                </div>
 
                                 <!-- What the student wrote or picked (left out when empty) -->
                                 <div id="user-answer-container" class="user-answer hidden">
