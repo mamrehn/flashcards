@@ -2,6 +2,8 @@
     'use strict';
 
     var STORAGE_KEY = 'flashcards-theme';
+    var BOARD_KEY = 'flashcards-theme-board';
+    var storageKey = STORAGE_KEY;
     var DARK = 'dark';
     var LIGHT = 'light';
 
@@ -9,10 +11,11 @@
      *
      */
     function getPreferredTheme() {
-        var stored = localStorage.getItem(STORAGE_KEY);
+        var stored = localStorage.getItem(storageKey);
         if (stored === DARK || stored === LIGHT) {
             return stored;
         }
+        if (storageKey === BOARD_KEY) return LIGHT;
         if (
             globalThis.matchMedia &&
             globalThis.matchMedia('(prefers-color-scheme: dark)').matches
@@ -60,7 +63,7 @@
 
         document.documentElement.classList.add('theme-transition');
         applyTheme(next);
-        localStorage.setItem(STORAGE_KEY, next);
+        localStorage.setItem(storageKey, next);
 
         setTimeout(function () {
             document.documentElement.classList.remove('theme-transition');
@@ -90,6 +93,16 @@
         updateToggleIcon(document.documentElement.dataset.theme || LIGHT);
     }
 
+    /**
+     * The quiz on the classroom board: light unless the teacher chose dark for
+     * the board itself. Their choice for the other pages stays as it is (a lit
+     * room washes out dark slides).
+     */
+    globalThis.useBoardTheme = function () {
+        storageKey = BOARD_KEY;
+        applyTheme(getPreferredTheme());
+    };
+
     // Apply theme immediately to prevent flash
     applyTheme(getPreferredTheme());
 
@@ -98,7 +111,7 @@
         globalThis
             .matchMedia('(prefers-color-scheme: dark)')
             .addEventListener('change', function (e) {
-                if (!localStorage.getItem(STORAGE_KEY)) {
+                if (storageKey === STORAGE_KEY && !localStorage.getItem(STORAGE_KEY)) {
                     applyTheme(e.matches ? DARK : LIGHT);
                 }
             });

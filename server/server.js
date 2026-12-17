@@ -750,6 +750,7 @@ function handleRestoreRoom(ws, msg) {
                 name: sanitizeName(p.name) || 'Spieler',
                 avatar: sanitizeAvatar(p.avatar),
                 score: asScore(p.score),
+                place: sanitizePlace(p.place),
                 ws: null,
                 isConnected: false,
                 // Lets a reconnecting player see "already answered" once the
@@ -771,6 +772,7 @@ function handleRestoreRoom(ws, msg) {
         room.finalSnapshot = {
             correct: sanitizeIndexList(msg.correct),
             leaderboard: sanitizeLeaderboard(msg.leaderboard),
+            team: sanitizeTeam(msg.team),
             questionIndex: room.currentQuestionIndex,
         };
         room.finalRevealed = msg.finalRevealed === true;
@@ -830,7 +832,8 @@ function replayState(room, ws, player) {
             questionIndex: room.finalSnapshot.questionIndex,
             leaderboard: room.finalSnapshot.leaderboard,
             playerScore: player.score,
-            // Show the ranking on arrival only if the podium is already out.
+            ...resultExtras(player, room.finalSnapshot.team),
+            // Show the place on arrival only if the podium is already out.
             revealed: !!room.finalRevealed,
             isReplay: true,
         });
@@ -1143,6 +1146,8 @@ function sanitizeMatching(matching, optionCount) {
 }
 
 /**
+ * Poll results: the options with their points. The quiz sends no ranking (each
+ * player only gets their own place, see sanitizePlace).
  * @param {unknown} list
  * @returns {Array<{name:string, score:number}>|null}
  */
@@ -1156,6 +1161,47 @@ function sanitizeLeaderboard(list) {
             score: typeof obj.score === 'number' && Number.isFinite(obj.score) ? obj.score : 0,
         };
     });
+}
+
+/**
+ * One player's place in the quiz and how many places they moved up.
+ * @param {unknown} value
+ * @returns {{rank: number, up: number}|null}
+ */
+function sanitizePlace(value) {
+    if (!isPlainObject(value)) return null;
+    if (!Number.isInteger(value.rank) || value.rank < 1 || value.rank > 10_000) return null;
+    const up = Number.isInteger(value.up) && value.up > 0 ? Math.min(value.up, 10_000) : 0;
+    return { rank: value.rank, up };
+}
+
+/**
+ * @param {unknown} n
+ * @returns {boolean}
+ */
+function isPercent(n) {
+    return Number.isInteger(n) && n >= 0 && n <= 100;
+}
+
+/**
+ * What the class got right together, in percent, and the goal it aims for
+ * (null: the teacher plays without one).
+ * @param {unknown} value
+ * @returns {{percent: number, goal: number|null}|null}
+ */
+function sanitizeTeam(value) {
+    if (!isPlainObject(value) || !isPercent(value.percent)) return null;
+    return { percent: value.percent, goal: isPercent(value.goal) ? value.goal : null };
+}
+
+/**
+ * A player's result fields besides the score.
+ * @param player
+ * @param {{percent: number, goal: number|null}|null} team
+ * @returns {{place?: object, team?: object}}
+ */
+function resultExtras(player, team) {
+    return { ...(player.place ? { place: player.place } : {}), ...(team ? { team } : {}) };
 }
 
 function handleSubmitAnswer(ws, msg) {
@@ -1248,6 +1294,7 @@ function handleStartQuestion(ws, msg) {
     }
 
     // Validate relay fields
+    const categories = sanitizeCategories(msg.categories);
     const questionIndex =
         typeof msg.index === 'number' && msg.index >= 0 ? Math.min(msg.index, 10_000) : 0;
     const questionTotal =
@@ -1293,9 +1340,12 @@ function handleStartQuestion(ws, msg) {
         index: questionIndex,
         total: questionTotal,
         duration: duration,
-        // Relay-only flag: drives the "double points" badge on the player
-        // card. Scoring itself is computed host-side, so this is purely
-        // cosmetic — coerce to a strict boolean and never trust the value.
+        // Topics of the question, for the player's own overview at the end;
+        // the phone does not show them while the question runs.
+        ...(categories.length > 0 ? { categories } : {}),
+        // Relay-only flag: whether the round counts double. Scoring itself is
+        // computed host-side, so this is purely cosmetic — coerce to a strict
+        // boolean and never trust the value.
         doublePoints: msg.doublePoints === true,
         // Anonymous (secret) ballot: the host never receives who voted what.
         anonymous: msg.anonymous === true,
@@ -1355,7 +1405,12 @@ function handleSendResults(ws, msg) {
             }
         }
     }
+    const places = isPlainObject(msg.playerPlaces) ? msg.playerPlaces : {};
+    for (const [sid, player] of room.players) {
+        player.place = Object.hasOwn(places, sid) ? sanitizePlace(places[sid]) : null;
+    }
 
+    const team = sanitizeTeam(msg.team);
     const leaderboard = sanitizeLeaderboard(msg.leaderboard);
     const correct = sanitizeIndexList(msg.correct);
     const isFinal = msg.isFinal === true;
@@ -1369,9 +1424,10 @@ function handleSendResults(ws, msg) {
         room.finalSnapshot = {
             correct,
             leaderboard,
+            team,
             questionIndex: room.currentQuestionIndex,
         };
-        // Ranking is sent now but stays hidden on players' phones until the
+        // The place is sent now but stays hidden on players' phones until the
         // host triggers the podium (`reveal_final`).
         room.finalRevealed = false;
     }
@@ -1385,13 +1441,14 @@ function handleSendResults(ws, msg) {
             questionIndex: room.currentQuestionIndex,
             leaderboard,
             playerScore: player.score,
+            ...resultExtras(player, team),
         });
     }
 }
 
 /**
  * Host triggered the podium. Flag the room as revealed (so reconnecting players
- * get the ranking right away) and tell connected players to unveil it now.
+ * get their place right away) and tell connected players to unveil it now.
  * @param ws
  */
 function handleRevealFinal(ws) {

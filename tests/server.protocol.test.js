@@ -380,6 +380,44 @@ test('relay server protocol', { skip }, async (t) => {
         assert.equal(replay.questionIndex, 4);
     });
 
+    await t.test('a player gets their own place and the class result, nobody else’s', async () => {
+        const { host, roomId } = await hostRoom(url);
+        const mia = await joinRoom(url, roomId);
+        const ben = await joinRoom(url, roomId);
+        host.send({
+            type: 'start_question',
+            question: 'Q',
+            options: ['a', 'b'],
+            categories: ['Netzwerke', 7],
+        });
+        const question = await mia.player.next('question');
+        assert.deepEqual(question.categories, ['Netzwerke'], 'topics are relayed, cleaned');
+        host.send({
+            type: 'send_results',
+            correct: [0],
+            isFinal: true,
+            playerScores: { [mia.joined.sessionId]: 120, [ben.joined.sessionId]: 80 },
+            playerPlaces: {
+                [mia.joined.sessionId]: { rank: 1, up: 1, name: 'x' },
+                [ben.joined.sessionId]: { rank: '2' },
+            },
+            team: { percent: 50, goal: 75 },
+        });
+        const forMia = await mia.player.next('result');
+        assert.deepEqual(forMia.place, { rank: 1, up: 1 });
+        assert.deepEqual(forMia.team, { percent: 50, goal: 75 });
+        assert.equal(forMia.leaderboard, null);
+        const forBen = await ben.player.next('result');
+        assert.equal(forBen.place, undefined, 'an invalid place is dropped');
+
+        mia.player.close();
+        const back = await connect(url);
+        back.send({ type: 'join', roomCode: roomId, sessionId: mia.joined.sessionId });
+        const replay = await back.next('result');
+        assert.deepEqual(replay.place, { rank: 1, up: 1 });
+        assert.deepEqual(replay.team, { percent: 50, goal: 75 });
+    });
+
     await t.test('music vote: no votes keep the lobby music, a tie means silence', async () => {
         const quiet = await hostRoom(url);
         quiet.host.send({ type: 'set_lobby_music', theme: 'cinematic' });

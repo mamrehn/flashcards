@@ -143,21 +143,15 @@ function matchingLayoutOf(qData) {
 }
 
 /**
- * What to do in a matching round, and which tiles stay after pairing (so a
- * term that doesn't disappear isn't mistaken for a bug).
+ * What a player has to know beyond "pair them": which tiles fit more than
+ * once. Empty for most questions.
  * @param {{reuseLeft: boolean, reuseRight: boolean}} layout
  * @returns {string}
  */
-function matchingHint(layout) {
-    let reuse = '';
-    if (layout.reuseLeft && layout.reuseRight) {
-        reuse = ' Begriffe und Zuordnungen können mehrfach vorkommen.';
-    } else if (layout.reuseLeft) {
-        reuse = ' Ein Begriff kann mehrere Zuordnungen haben.';
-    } else if (layout.reuseRight) {
-        reuse = ' Eine Zuordnung kann zu mehreren Begriffen passen.';
-    }
-    return `Tippe einen Begriff an, dann die passende Zuordnung.${reuse}`;
+function matchingReuseNote(layout) {
+    if (layout.reuseLeft && layout.reuseRight) return 'Links und rechts passt manches mehrmals.';
+    if (layout.reuseLeft) return 'Links passt manches mehrmals.';
+    return layout.reuseRight ? 'Rechts passt manches mehrmals.' : '';
 }
 
 /** The relay passes an answer of at most 20 numbers: 10 pairs. */
@@ -223,6 +217,19 @@ function layoutMatching(card) {
             reuseRight: [...rightUse.values()].some((n) => n > 1),
         },
     };
+}
+
+/**
+ * Long statements get the wider column, for pairs and loose tiles alike.
+ * @param {HTMLElement} el
+ * @param {string[]} lefts
+ * @param {string[]} rights
+ */
+function setMatchingColumns(el, lefts, rights) {
+    const left = Math.max(0, ...lefts.map((t) => t.length));
+    const right = Math.max(0, ...rights.map((t) => t.length));
+    el.classList.toggle('long-right', right > 24 && right > left * 1.5);
+    el.classList.toggle('long-left', left > 24 && left > right * 1.5);
 }
 
 /**
@@ -802,7 +809,6 @@ let hostDisconnectGraceTimeout = null;
 const DISCONNECT_GRACE_MS = 10_000;
 let hostQuestionStartTime = null;
 let hostRoomId = null;
-let hostViewHeading = null;
 let hostBeforeUnloadHandler = null;
 let hostWsReconnectAttempts = 0;
 let hostPendingQuestion = null;
@@ -839,6 +845,63 @@ function clamp01(v) {
     return Math.max(0, Math.min(1, v));
 }
 
+const CLASS_GOAL_KEY = 'quiz_class_goal';
+
+/**
+ * The goal the class aims for together, as the teacher left it last time.
+ * @returns {{percent: number, shown: boolean}}
+ */
+function loadClassGoal() {
+    const goal = { percent: 75, shown: true };
+    try {
+        const saved = JSON.parse(localStorage.getItem(CLASS_GOAL_KEY) || 'null');
+        if (saved && Number.isInteger(saved.percent)) {
+            goal.percent = Math.min(100, Math.max(10, saved.percent));
+            goal.shown = saved.shown !== false;
+        }
+    } catch {
+        /* private mode or a broken entry: the default */
+    }
+    return goal;
+}
+
+/**
+ * @param {{percent: number, shown: boolean}} goal
+ */
+function saveClassGoal(goal) {
+    try {
+        localStorage.setItem(CLASS_GOAL_KEY, JSON.stringify(goal));
+    } catch {
+        /* private mode */
+    }
+}
+
+/**
+ * The class result, above every ranking: how much everyone got right
+ * together, and the goal.
+ * @param {HTMLElement} el
+ * @param {number} percent
+ * @param {number|null} goal - null: the teacher plays without one
+ */
+function fillClassResult(el, percent, goal) {
+    const reached = goal !== null && percent >= goal;
+    el.classList.toggle('reached', reached);
+    const bar = make('div', 'class-bar');
+    const fill = document.createElement('i');
+    fill.style.setProperty('--share', String(percent));
+    bar.append(fill);
+    el.replaceChildren(
+        make('h2', '', 'Gemeinsam richtig'),
+        make('strong', '', `${percent} %`),
+        bar
+    );
+    if (goal === null) return;
+    const mark = document.createElement('b');
+    mark.style.setProperty('--goal', String(goal));
+    bar.append(mark);
+    el.append(make('p', '', reached ? 'Klassenziel geschafft!' : `Klassenziel ${goal} %`));
+}
+
 // --- Phase veil + fly-in helpers ---
 // One persistent #phase-veil overlay in the document; we just toggle the
 // `up` class to fade it in/out and set data-theme for the per-theme tint.
@@ -848,15 +911,8 @@ function getPhaseVeil() {
     return phaseVeilEl;
 }
 
-/**
- * Raise the phase veil with the given theme tint. Idempotent.
- * @param {string} themeId
- */
-function raisePhaseVeil(themeId) {
-    const el = getPhaseVeil();
-    if (!el) return;
-    el.dataset.theme = themeId || 'none';
-    el.classList.add('up');
+function raisePhaseVeil() {
+    getPhaseVeil()?.classList.add('up');
 }
 
 function lowerPhaseVeil() {
@@ -865,31 +921,81 @@ function lowerPhaseVeil() {
 }
 
 /**
- * Render category chips inside the veil for mental priming during a
- * leaderboard → question transition. Pass `[]` (or null) to clear.
- * The eyebrow label is shown only when there's at least one chip.
- * @param {Array<string>|null} categories
- * @param {string} [eyebrow] — defaults to "Nächste Frage" when categories present
- * @param doublePoints
+ * Fill the topic screen before a question. It is the only place that tells
+ * the number of the question, its topic, how it is answered and whether it
+ * counts double; the question screen itself shows only what is needed to
+ * answer.
+ * @param {object} round
+ * @param {number} round.index - 0-based
+ * @param {number} round.total
+ * @param {unknown} round.categories
+ * @param {boolean} round.matching
+ * @param {(index: number) => boolean} round.isDouble
  */
-function setVeilCategories(categories, eyebrow = 'Nächste Frage', doublePoints = false) {
-    const eyebrowEl = document.querySelector('#phase-veil-eyebrow');
-    const listEl = document.querySelector('#phase-veil-categories');
-    // Tease the raised stakes a beat before the question text lands, so the
-    // double-points round registers while the veil is still up.
-    const doubleEl = document.querySelector('#phase-veil-double');
-    if (doubleEl) doubleEl.classList.toggle('hidden', !doublePoints);
-    if (!listEl) return;
-    listEl.innerHTML = '';
-    const list = Array.isArray(categories) ? categories : [];
-    if (eyebrowEl) eyebrowEl.textContent = list.length > 0 ? eyebrow : '';
-    if (list.length === 0) return;
-    for (const cat of list) {
-        if (typeof cat !== 'string' || !cat.trim()) continue;
-        const span = document.createElement('span');
-        span.className = 'phase-veil-category';
-        span.textContent = cat.trim();
-        listEl.append(span);
+function fillTopicScreen({ index, total, categories, matching, isDouble }) {
+    const topic = (Array.isArray(categories) ? categories : [])
+        .filter((c) => typeof c === 'string' && c.trim())
+        .map((c) => c.trim())
+        .join(', ');
+    const position = `Frage ${index + 1} von ${total}`;
+    document.querySelector('#veil-position').textContent = topic ? position : '';
+    const topicEl = document.querySelector('#veil-topic');
+    topicEl.textContent = topic || position;
+    topicEl.dataset.length = lengthClass(topicEl.textContent);
+
+    const { typeIcon } = globalThis.symbols;
+    document
+        .querySelector('#veil-type')
+        .replaceChildren(
+            typeIcon(matching ? 'match' : 'mc', 76),
+            textSpan(matching ? 'Paare zuordnen' : 'Eine oder mehrere Antworten')
+        );
+    document.querySelector('#veil-double').classList.toggle('hidden', !isDouble(index));
+
+    const path = document.querySelector('#veil-path');
+    path.toggleAttribute('data-dense', total > 24);
+    path.replaceChildren(
+        ...Array.from({ length: total }, (_, i) => {
+            const step = make('i', '', isDouble(i) ? '2×' : '');
+            step.classList.toggle('double', isDouble(i));
+            step.classList.toggle('done', i < index);
+            step.classList.toggle('now', i === index);
+            return step;
+        })
+    );
+}
+
+/**
+ * @param {string} topic
+ * @returns {'short'|'medium'|'long'} which type size the topic screen takes
+ */
+function lengthClass(topic) {
+    if (topic.length < 16) return 'short';
+    return topic.length < 40 ? 'medium' : 'long';
+}
+
+/** Type sizes tried on the board, from full (1) to the smallest allowed (0). */
+const FIT_STEPS = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0];
+
+/**
+ * Make a question fit the board: the largest type at which nothing is cut
+ * off (quiz.css uses --k). Words break only if one is still too wide at half
+ * size.
+ * An upright screen scrolls instead.
+ * @param {HTMLElement} stage
+ */
+function fitStage(stage) {
+    if (globalThis.matchMedia?.('(max-aspect-ratio: 1/1)').matches) {
+        stage.style.setProperty('--k', '0.6');
+        return;
+    }
+    const texts = [...stage.querySelectorAll('h1, .option-text, .host-match-item')];
+    const tooWide = () => texts.some((el) => el.scrollWidth > el.clientWidth + 1);
+    stage.classList.add('whole-words');
+    for (const k of FIT_STEPS) {
+        stage.style.setProperty('--k', String(k));
+        if (k <= 0.5 && tooWide()) stage.classList.remove('whole-words');
+        if (stage.scrollHeight <= stage.clientHeight + 1 && !tooWide()) return;
     }
 }
 
@@ -913,23 +1019,6 @@ function flyInElement(el, className = 'phase-fly-up') {
  */
 function revealPodiumElement(el) {
     if (el) el.classList.remove('podium-pending');
-}
-
-/**
- * Toggles a "double points" badge on or off. Shared by the host's big screen
- * and each player's question card so everyone sees the raised stakes for a
- * finale or every-Nth round. Re-triggers the pop animation each time it shows.
- * @param {HTMLElement | null} el - The badge element.
- * @param {boolean} isDouble - Whether the current round awards double points.
- */
-function setDoublePointsBadge(el, isDouble) {
-    if (!el) return;
-    el.classList.toggle('hidden', !isDouble);
-    if (isDouble) {
-        el.classList.remove('double-points-badge--pop');
-        el.getBoundingClientRect(); // force reflow so the entrance animation restarts
-        el.classList.add('double-points-badge--pop');
-    }
 }
 
 /**
@@ -1391,6 +1480,15 @@ function getConnectedNonHostPlayers() {
 }
 
 /**
+ * Who could answer the question that just ended: everyone connected, and
+ * those who answered before they dropped out.
+ * @returns {object[]}
+ */
+function answerers() {
+    return getNonHostPlayers().filter((p) => p.hasAnswered || p.isConnected !== false);
+}
+
+/**
  * True iff every currently-connected player has submitted for the active
  * question. Used as the end-of-round trigger instead of a raw count: a
  * count-based check would falsely fire when an answered player disconnects,
@@ -1405,13 +1503,73 @@ function allConnectedAnswered() {
 }
 
 /**
- * Retrieves and sorts player data for the leaderboard (descending by score).
- * @returns {Array<object>} Sorted array of player objects with name and score.
+ * All players, best first, with their places (equal points, equal place).
+ * @returns {Array<{name: string, avatar: string, score: number, rank: number}>}
  */
 function getLeaderboardData() {
-    return getNonHostPlayers()
-        .map((p) => ({ name: p.name, avatar: p.avatar || '', score: p.score }))
-        .toSorted((a, b) => b.score - a.score);
+    const sorted = getNonHostPlayers().toSorted((a, b) => b.score - a.score);
+    const ranks = competitionRanks(sorted.map((p) => p.score));
+    return sorted.map((p, i) => ({
+        name: p.name,
+        avatar: p.avatar || '',
+        score: p.score,
+        rank: ranks[i],
+    }));
+}
+
+/**
+ * "11 von 25 haben alle drei gefunden"
+ * @param {object} question
+ * @returns {string}
+ */
+function solutionSummary(question) {
+    const players = answerers();
+    const full = players.filter((p) => p.share === 1).length;
+    const verb = full === 1 ? 'hat' : 'haben';
+    const count = `${full} von ${players.length}`;
+    if (question.liveMatching) return `${count} ${verb} alle Paare gefunden`;
+    const rights = question.shuffledCorrect.length;
+    return rights === 1 ? `${count} richtig` : `${count} ${verb} ${allOf(rights)} gefunden`;
+}
+
+/** Everyone's place after the round, and how many places they moved up. */
+function updatePlaces() {
+    const sorted = getNonHostPlayers().toSorted((a, b) => b.score - a.score);
+    const ranks = competitionRanks(sorted.map((p) => p.score));
+    for (const [i, p] of sorted.entries()) {
+        p.up = p.rank ? Math.max(0, p.rank - ranks[i]) : 0;
+        p.rank = ranks[i];
+    }
+}
+
+/**
+ * Share of right answers over some rounds, all players together.
+ * @param {Array<{sum: number, count: number}>} rounds
+ * @returns {number} percent
+ */
+function percentOf(rounds) {
+    const sum = rounds.reduce((a, r) => a + r.sum, 0);
+    const count = rounds.reduce((a, r) => a + r.count, 0);
+    return count > 0 ? Math.round((sum / count) * 100) : 0;
+}
+
+/**
+ * One line of a ranking: place, figure, name, points.
+ * @param {{name: string, avatar: string, score: number, rank: number}} p
+ * @param {number} index - position in the list, for the order of entrance
+ * @returns {HTMLLIElement}
+ */
+function rankRow(p, index) {
+    const li = make('li', 'rank-row');
+    li.dataset.rank = String(p.rank);
+    li.style.setProperty('--i', String(index));
+    li.append(
+        make('span', 'player-rank', String(p.rank)),
+        avatarSpan(p.avatar),
+        make('span', 'player-name', p.name),
+        make('span', 'player-score', formatPoints(p.score))
+    );
+    return li;
 }
 
 /**
@@ -1437,26 +1595,189 @@ function livePlayableCount(deck) {
 }
 
 /**
- * "1 richtige Antwort verfehlt" / "2 richtige Zuordnungen fehlen".
+ * "alle drei", "beide": all right answers of a question, in words.
  * @param {number} n
- * @param {boolean} matching
  * @returns {string}
  */
-function missedText(n, matching) {
-    if (matching)
-        return n === 1 ? '1 richtige Zuordnung fehlt' : `${n} richtige Zuordnungen fehlen`;
-    return n === 1 ? '1 richtige Antwort verfehlt' : `${n} richtige Antworten verfehlt`;
+function allOf(n) {
+    if (n === 2) return 'beide';
+    const words = ['drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn'];
+    return `alle ${words[n - 3] ?? n}`;
 }
 
 /**
- * "1 falsche Antwort markiert" / "2 falsche Zuordnungen".
- * @param {number} n
- * @param {boolean} matching
+ * @param {string} text
  * @returns {string}
  */
-function wrongText(n, matching) {
-    if (matching) return n === 1 ? '1 falsche Zuordnung' : `${n} falsche Zuordnungen`;
-    return n === 1 ? '1 falsche Antwort markiert' : `${n} falsche Antworten markiert`;
+function capitalize(text) {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * Points as shown on the screens: rounded, thousands parted by a thin space.
+ * @param {number} points
+ * @returns {string}
+ */
+function formatPoints(points) {
+    return Math.round(points).toLocaleString('de-DE').replaceAll('.', '\u202F');
+}
+
+/**
+ * "1 Punkt", "742 Punkte"
+ * @param {number} points
+ * @returns {string}
+ */
+function pointsText(points) {
+    return `${formatPoints(points)} ${Math.round(points) === 1 ? 'Punkt' : 'Punkte'}`;
+}
+
+/**
+ * An element with a class and a text.
+ * @param {string} tag
+ * @param {string} [className]
+ * @param {string} [text]
+ * @returns {HTMLElement}
+ */
+function make(tag, className = '', text = '') {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    el.textContent = text;
+    return el;
+}
+
+/**
+ * A player's figure; decorative, the name beside it says who it is.
+ * @param {string} [avatar]
+ * @returns {HTMLElement}
+ */
+function avatarSpan(avatar) {
+    const span = make('span', 'player-avatar', avatar || '🧑');
+    span.setAttribute('aria-hidden', 'true');
+    return span;
+}
+
+/**
+ * The coloured letter of an option, the same on the board and on the phones.
+ * @param {number} index
+ * @returns {HTMLElement}
+ */
+function letterBadge(index) {
+    const badge = make('span', 'option-letter', optionLetter(index));
+    badge.dataset.letter = optionLetter(index);
+    return badge;
+}
+
+/**
+ * @param {string} text
+ * @param {'found'|'missed'|'extra'|'plain'} state
+ * @returns {HTMLLIElement}
+ */
+function answerRow(text, state) {
+    const li = make('li', 'answer-row');
+    li.dataset.state = state;
+    li.append(make('span', 'option-text', text));
+    const words = { found: 'gefunden', missed: 'hat gefehlt', extra: 'passt nicht' };
+    if (words[state]) {
+        const word = make('small', '', words[state]);
+        if (state === 'found') word.append(globalThis.symbols.levelMark(3, 24, 'check'));
+        li.append(word);
+    }
+    return li;
+}
+
+/** The verdicts on the phone. "Noch nicht richtig" names the step that is left. */
+const VERDICTS = {
+    correct: 'Richtig!',
+    partial: 'Teilweise richtig',
+    incorrect: 'Noch nicht richtig',
+    none: 'Keine Antwort',
+};
+
+/**
+ * @param {number} found - right ones among the chosen
+ * @param {number} rights - how many are right
+ * @param {number} chosen - how many were chosen
+ * @returns {'correct'|'partial'|'incorrect'|'none'}
+ */
+function verdictOf(found, rights, chosen) {
+    if (chosen === 0) return 'none';
+    if (found === 0) return 'incorrect';
+    return found === rights && chosen === found ? 'correct' : 'partial';
+}
+
+/**
+ * The line under the verdict: how many were found, or what follows below.
+ * @param {string} state
+ * @param {{found: number, wrong: number, rights: number, matching: boolean}} n
+ * @returns {string}
+ */
+function verdictLine(state, { found, wrong, rights, matching }) {
+    if (state === 'correct') {
+        if (rights === 1) return '';
+        return `${capitalize(allOf(rights))} ${matching ? 'Paare ' : ''}gefunden.`;
+    }
+    if (state === 'partial') {
+        const extra = wrong === 1 ? '1 passt nicht' : `${wrong} passen nicht`;
+        if (rights === 1) return `Gefunden, aber ${extra}`;
+        const count = found === rights ? capitalize(allOf(rights)) : `${found} von ${rights}`;
+        return wrong > 0 ? `${count} gefunden, ${extra}` : `${count} gefunden`;
+    }
+    return rights === 1 ? 'Richtig ist' : 'Richtig sind';
+}
+
+/**
+ * The right options, and the ticked ones that do not fit, with the same
+ * letters as on the board.
+ * @param {Set<number>} right
+ * @param {Set<number>} chosen
+ * @returns {HTMLUListElement}
+ */
+function optionRows(right, chosen) {
+    const anyFound = [...chosen].some((i) => right.has(i));
+    const list = make('ul', 'answer-rows');
+    for (const [index, option] of playerCurrentQuestionOptions.entries()) {
+        let state = right.has(index) ? 'missed' : 'extra';
+        if (right.has(index) && chosen.has(index)) state = 'found';
+        // With nothing found the list simply says what is right.
+        if (!anyFound) state = 'plain';
+        if (!right.has(index) && (!anyFound || !chosen.has(index))) continue;
+        const row = answerRow(option, state);
+        row.prepend(letterBadge(index));
+        list.append(row);
+    }
+    return list;
+}
+
+/**
+ * The right pairs of a matching question.
+ * @param {number[]} correct - flat index pairs
+ * @param {Set<string>} chosen - the player's pairs as "term:assignment"
+ * @returns {HTMLUListElement}
+ */
+function pairRows(correct, chosen) {
+    const options = playerCurrentQuestionOptions;
+    const keys = [...pairKeys(correct)];
+    const anyFound = keys.some((key) => chosen.has(key));
+    const list = make('ul', 'answer-rows');
+    for (const key of keys) {
+        const [l, r] = key.split(':').map(Number);
+        let state = 'plain';
+        if (anyFound) state = chosen.has(key) ? 'found' : 'missed';
+        list.append(answerRow(`${options[l]} → ${options[r]}`, state));
+    }
+    return list;
+}
+
+/**
+ * The level that a share of right answers stands for; the same steps as the
+ * progress page of the study app (cards.js: percentLevel).
+ * @param {number} percent
+ * @returns {0|1|2|3}
+ */
+function percentLevel(percent) {
+    if (percent >= 85) return 3;
+    if (percent >= 60) return 2;
+    return percent >= 30 ? 1 : 0;
 }
 
 /**
@@ -1481,7 +1802,7 @@ function answerListHtml(q) {
         return q.pairs
             .map((p) =>
                 typeof p.left === 'string'
-                    ? `<li class="is-correct">${sanitizeHTML(p.left)} → ${sanitizeHTML(p.right)}</li>`
+                    ? `<li>${sanitizeHTML(p.left)} → ${sanitizeHTML(p.right)}</li>`
                     : `<li>${sanitizeHTML(p.right)} (passt zu keinem Begriff)</li>`
             )
             .join('');
@@ -1489,7 +1810,8 @@ function answerListHtml(q) {
     const correctSet = new Set(q.correct);
     return q.options
         .map(
-            (o, i) => `<li class="${correctSet.has(i) ? 'is-correct' : ''}">${sanitizeHTML(o)}</li>`
+            (o, i) =>
+                `<li class="${correctSet.has(i) ? 'is-correct' : ''}">${sanitizeHTML(o)}${correctSet.has(i) ? '<span class="sr-only"> (richtig)</span>' : ''}</li>`
         )
         .join('');
 }
@@ -1527,8 +1849,8 @@ async function setupLibraryPicker(importFiles) {
     libraryPickerImport = importFiles;
     const wrap = document.querySelector('#library-picker');
     const select = document.querySelector('#library-deck-select');
-    const loadBtn = document.querySelector('#library-load-btn');
-    if (!wrap || !select || !loadBtn || wrap.dataset.ready) return;
+    const status = document.querySelector('#file-status');
+    if (!wrap || !select || wrap.dataset.ready) return;
     wrap.dataset.ready = '1';
 
     let decks = [];
@@ -1551,21 +1873,21 @@ async function setupLibraryPicker(importFiles) {
         select.append(option);
     }
     wrap.classList.remove('hidden');
-    select.addEventListener('change', () => {
-        loadBtn.disabled = !select.value;
-    });
 
-    loadBtn.addEventListener('click', async () => {
+    // Choosing a deck loads it. Stepping through the list with the arrow keys
+    // starts several loads: only the last one counts.
+    let latest = 0;
+    select.addEventListener('change', async () => {
         const deck = decks.find((d) => d.id === select.value);
         if (!deck) return;
-        loadBtn.disabled = true;
-        const label = loadBtn.textContent;
-        loadBtn.textContent = 'Lädt …';
+        const turn = ++latest;
+        status.textContent = 'Lädt …';
         try {
             const url = `decks/${encodeURIComponent(deck.filename)}?v=${encodeURIComponent(deck.version)}`;
             const res = await fetch(url);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const blob = await res.blob();
+            if (turn !== latest) return;
             const isZip = /\.zip$/i.test(deck.filename);
             await libraryPickerImport([
                 new File([blob], deck.filename, {
@@ -1573,11 +1895,10 @@ async function setupLibraryPicker(importFiles) {
                 }),
             ]);
         } catch (error) {
+            if (turn !== latest) return;
             console.error('Library deck could not be loaded:', error);
+            status.textContent = '';
             showMessage('Das Deck konnte nicht geladen werden.', 'error');
-        } finally {
-            loadBtn.textContent = label;
-            loadBtn.disabled = !select.value;
         }
     });
 }
@@ -1617,8 +1938,15 @@ async function initializeHostFeatures(reconnectInfo) {
             // reconnect; added to the server's (restarted) elapsed time so
             // speed bonuses stay fair.
             questionTimeOffsetSec: 0,
+            // Per finished question: its topics and what the class got right
+            // (share 0–1 per player). Feeds the class result and the board
+            // "Was sitzt schon?".
+            rounds: [],
+            classGoal: loadClassGoal(),
         };
     }
+    // The board has its own light/dark choice, light by default.
+    globalThis.useBoardTheme?.();
     if (!hostMusicEngine) hostMusicEngine = createMusicEngine();
 
     const quizState = hostGlobalQuizState;
@@ -1646,23 +1974,60 @@ async function initializeHostFeatures(reconnectInfo) {
     const currentQuestionCodeEl = document.querySelector('#current-question-code');
     const hostCurrentOptionsEl = document.querySelector('#host-current-options');
     const questionCounterEl = document.querySelector('#question-counter');
-    const doublePointsBadgeEl = document.querySelector('#double-points-badge');
+    const solutionSummaryEl = document.querySelector('#solution-summary');
     const timerBar = document.querySelector('#timer-bar');
+    const timerSeconds = document.querySelector('#timer-seconds');
     const answersCount = document.querySelector('#answers-count');
     const totalPlayers = document.querySelector('#total-players');
     const hostScoreboardEl = document.querySelector('#host-scoreboard');
     const scoreboardListEl = document.querySelector('#scoreboard-list');
+    const showStandingsBtn = document.querySelector('#show-standings-btn');
     const showNextBtn = document.querySelector('#show-next-btn');
     const showLastBtn = document.querySelector('#show-last-btn');
     const showResultsBtn = document.querySelector('#show-results-btn');
     const hostResults = document.querySelector('#host-results');
     const leaderboard = document.querySelector('#leaderboard');
+    const showTopicsBtn = document.querySelector('#show-topics-btn');
+    const hostTopics = document.querySelector('#host-topics');
     const newQuizBtn = document.querySelector('#new-quiz-btn');
-    hostViewHeading = document.querySelector('#host-view-heading'); // Cache the heading
+    const lobbyMusicSelect = document.querySelector('#host-lobby-music-select');
+    const classGoalInput = document.querySelector('#class-goal');
+    const classGoalShown = document.querySelector('#class-goal-shown');
+
+    /**
+     * Show one screen of the host: the preparation or one board.
+     * @param {HTMLElement} screen
+     */
+    function showScreen(screen) {
+        for (const el of [
+            hostSetup,
+            qrContainer,
+            hostQuestionDisplay,
+            hostScoreboardEl,
+            hostResults,
+            hostTopics,
+        ]) {
+            el.classList.toggle('hidden', el !== screen);
+        }
+    }
+
+    /** The waiting room with code, players and music. */
+    function openWaitingRoom() {
+        showScreen(qrContainer);
+        roomIdElement.textContent = quizState.roomId;
+        generateQRCode(updateJoinLink(hostRoomId));
+        const { percent, shown } = quizState.classGoal;
+        document.querySelector('#lobby-goal').textContent = shown ? `Klassenziel ${percent} %` : '';
+        renderHostMusicStatus();
+        startHostLobbyMusic();
+        sendCategoriesToServer();
+    }
 
     // Set default duration input values
     durationMinInput.value = quizState.durationMin;
     durationMaxInput.value = quizState.durationMax;
+    classGoalInput.value = quizState.classGoal.percent;
+    classGoalShown.checked = quizState.classGoal.shown;
 
     // Only set up event listeners once
     if (!isHostInitialized) {
@@ -1795,8 +2160,6 @@ async function initializeHostFeatures(reconnectInfo) {
         // Drag-and-drop on the drop zone
         const quizDropZone = document.querySelector('#quiz-drop-zone');
         if (quizDropZone) {
-            quizDropZone.addEventListener('click', () => jsonFileInput.click());
-
             quizDropZone.addEventListener('dragenter', (e) => {
                 e.preventDefault();
                 quizDropZone.classList.add('drag-over');
@@ -1819,13 +2182,11 @@ async function initializeHostFeatures(reconnectInfo) {
                     importFiles([...files]);
                 }
             });
-            quizDropZone.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    jsonFileInput.click();
-                }
-            });
         }
+
+        document
+            .querySelector('#own-file-btn')
+            .addEventListener('click', () => jsonFileInput.click());
 
         setupLibraryPicker(importFiles);
 
@@ -1841,8 +2202,8 @@ async function initializeHostFeatures(reconnectInfo) {
             const newIndex = optionGroups.length + 1;
             const optionGroup = document.createElement('div');
             optionGroup.className = 'option-group';
-            optionGroup.innerHTML = `<input type="text" class="option-input" placeholder="Option ${newIndex}" aria-label="Option ${newIndex}"><label><input type="checkbox" class="correct-checkbox" aria-label="Option ${newIndex} ist richtig"> Richtig</label>`;
-            addOptionBtn.before(optionGroup);
+            optionGroup.innerHTML = `<input type="text" class="option-input" placeholder="Antwort ${newIndex}" aria-label="Antwort ${newIndex}"><label><input type="checkbox" class="correct-checkbox" aria-label="Antwort ${newIndex} ist richtig"> richtig</label>`;
+            addOptionBtn.parentElement.before(optionGroup);
         });
 
         // Event listener for submitting a new question
@@ -1850,7 +2211,7 @@ async function initializeHostFeatures(reconnectInfo) {
             e.preventDefault();
             const question = questionText.value.trim();
             if (!question) {
-                showMessage('Bitte gebe eine Frage ein', 'error');
+                showMessage('Bitte gib eine Frage ein.', 'error');
                 return;
             }
 
@@ -1871,11 +2232,11 @@ async function initializeHostFeatures(reconnectInfo) {
             }
 
             if (options.length < 2) {
-                showMessage('Bitte füge mindestens zwei gültige Optionen hinzu', 'error');
+                showMessage('Bitte gib mindestens zwei Antworten ein.', 'error');
                 return;
             }
             if (correct.length === 0) {
-                showMessage('Bitte wähle mindestens eine richtige Antwort aus', 'error');
+                showMessage('Bitte hake mindestens eine richtige Antwort an.', 'error');
                 return;
             }
 
@@ -1904,10 +2265,7 @@ async function initializeHostFeatures(reconnectInfo) {
             // are played. Empty selection means nothing to quiz on.
             const activeQuestions = getActiveQuestions();
             if (activeQuestions.length === 0) {
-                showMessage(
-                    'Keine Fragen in den gewählten Kategorien. Bitte wähle mindestens eine Kategorie aus.',
-                    'error'
-                );
+                showMessage('Bitte wähle mindestens ein Thema aus.', 'error');
                 return;
             }
             const dMin = Number.parseInt(durationMinInput.value, 10);
@@ -1955,8 +2313,16 @@ async function initializeHostFeatures(reconnectInfo) {
                 }
             }
 
+            const goal = Number.parseInt(classGoalInput.value, 10);
+            if (Number.isNaN(goal) || goal < 10 || goal > 100) {
+                showMessage('Bitte ein Klassenziel von 10 bis 100 % eingeben.', 'error');
+                return;
+            }
+
             quizState.durationMin = dMin;
             quizState.durationMax = dMax;
+            quizState.classGoal = { percent: goal, shown: classGoalShown.checked };
+            saveClassGoal(quizState.classGoal);
 
             // Shuffle questions once when quiz starts (only the filtered set)
             quizState.shuffledQuestions = [...activeQuestions]; // Create a copy
@@ -1986,14 +2352,7 @@ async function initializeHostFeatures(reconnectInfo) {
             // re-uploaded questions), don't create a second one — just slide
             // back into the QR view in-place. Players stay in the lobby.
             if (hostRoomId && hostWs && hostWs.readyState === WebSocket.OPEN) {
-                hostSetup.classList.add('hidden');
-                qrContainer.classList.remove('hidden');
-                roomIdElement.textContent = quizState.roomId;
-                const currentJoinUrl = updateJoinLink(hostRoomId);
-                generateQRCode(currentJoinUrl);
-                if (hostViewHeading) hostViewHeading.classList.remove('hidden');
-                sendCategoriesToServer();
-                startHostLobbyMusic();
+                openWaitingRoom();
                 return;
             }
 
@@ -2034,8 +2393,12 @@ async function initializeHostFeatures(reconnectInfo) {
             // stinger ends), not here, so the veil can cover the swap.
             quizState.currentQuestionIndex = 0;
             quizState.endRequested = false;
+            quizState.rounds = [];
             await startQuestion();
         });
+
+        // The solution stays until the teacher has explained it.
+        showStandingsBtn.addEventListener('click', displayCurrentScoreboard);
 
         // Event listener for moving to the next question. The buttons stay
         // on screen until the next question is revealed (≥1.8 s later), so a
@@ -2065,6 +2428,12 @@ async function initializeHostFeatures(reconnectInfo) {
             hideRoundButtons();
             showFinalResults();
         });
+
+        showTopicsBtn.addEventListener('click', displayTopics);
+
+        lobbyMusicSelect.addEventListener('change', () =>
+            setHostLobbyMusic(lobbyMusicSelect.value)
+        );
 
         // Event listener for starting a new quiz. Ends the room, then reloads
         // into a fresh host setup: every host listener closes over this
@@ -2158,6 +2527,9 @@ async function initializeHostFeatures(reconnectInfo) {
                 document.querySelector('#qr-modal-close')?.focus();
             }
         };
+        globalThis.addEventListener('resize', () => {
+            if (!hostQuestionDisplay.classList.contains('hidden')) fitStage(hostQuestionDisplay);
+        });
         qrcodeElement.addEventListener('click', openQrModal);
         qrcodeElement.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -2172,65 +2544,16 @@ async function initializeHostFeatures(reconnectInfo) {
     renderQuestionsList();
     refreshPlayerDisplay();
 
-    // Logic to determine which host section to display on initialization/re-entry
-    if (hostRoomId) {
-        // Check if a room is already established
-        if (
-            quizState.isQuestionActive ||
-            quizState.currentQuestionIndex < quizState.shuffledQuestions.length
-        ) {
-            hostSetup.classList.add('hidden');
-            qrContainer.classList.add('hidden');
-            hostResults.classList.add('hidden');
-            hostQuestionDisplay.classList.remove('hidden');
-            if (hostViewHeading) hostViewHeading.classList.add('hidden'); // Hide "Quiz hosten" heading
-            // Re-render current question details if returning to view
-            const currentQuestion = quizState.shuffledQuestions[quizState.currentQuestionIndex];
-            currentQuestionTextEl.textContent = currentQuestion.question;
-            renderQuestionCode(
-                currentQuestionCodeEl,
-                currentQuestion.code,
-                currentQuestion.codeLanguage
-            );
-            // Without the answers while the question is running.
-            renderHostQuestionBody(currentQuestion, false);
-            questionCounterEl.textContent = `Frage ${quizState.currentQuestionIndex + 1} von ${quizState.shuffledQuestions.length}`;
-            setDoublePointsBadge(
-                doublePointsBadgeEl,
-                isDoublePointsRound(quizState.currentQuestionIndex)
-            );
-            answersCount.textContent = quizState.answersReceived.toString();
-            totalPlayers.textContent = getNonHostPlayerCount().toString();
-            if (
-                !quizState.endRequested &&
-                quizState.currentQuestionIndex < quizState.shuffledQuestions.length - 1
-            )
-                showNextBtn.classList.remove('hidden');
-            else showResultsBtn.classList.remove('hidden');
-        } else if (hostResults.classList.contains('active')) {
-            hostSetup.classList.add('hidden');
-            qrContainer.classList.add('hidden');
-            hostQuestionDisplay.classList.add('hidden');
-            hostResults.classList.remove('hidden');
-            if (hostViewHeading) hostViewHeading.classList.remove('hidden'); // Show "Quiz hosten" heading
-            displayLeaderboard();
-        } else {
-            // Room is open, but quiz not active, show QR container
-            hostSetup.classList.add('hidden');
-            qrContainer.classList.remove('hidden');
-            if (hostViewHeading) hostViewHeading.classList.remove('hidden'); // Show "Quiz hosten" heading
-            const currentJoinUrl = updateJoinLink(hostRoomId); // Get the current join URL
-            generateQRCode(currentJoinUrl); // Generate QR with the full URL
-            roomIdElement.textContent = quizState.roomId || 'N/A';
-            startHostLobbyMusic();
-        }
+    // Which screen to show on (re-)entry: the running question if there is one,
+    // else the waiting room of an open room, else the preparation.
+    const runningQuestion = quizState.shuffledQuestions[quizState.currentQuestionIndex];
+    if (hostRoomId && quizState.isQuestionActive && runningQuestion) {
+        displayHostQuestion(runningQuestion);
+        answersCount.textContent = quizState.answersReceived.toString();
+    } else if (hostRoomId) {
+        openWaitingRoom();
     } else {
-        // Default: show setup if no room instance
-        hostSetup.classList.remove('hidden');
-        qrContainer.classList.add('hidden');
-        hostQuestionDisplay.classList.add('hidden');
-        hostResults.classList.add('hidden');
-        if (hostViewHeading) hostViewHeading.classList.remove('hidden'); // Show "Quiz hosten" heading
+        showScreen(hostSetup);
     }
 
     // Auto-reconnect host if called with reconnectInfo (page reload scenario)
@@ -2253,9 +2576,9 @@ async function initializeHostFeatures(reconnectInfo) {
             const noun = count === 1 ? 'Frage' : 'Fragen';
             summary.textContent = count === 0 ? 'Fragen ansehen' : `${count} ${noun} ansehen`;
         }
+        document.querySelector('#questions-list')?.classList.toggle('hidden', count === 0);
         document.querySelector('#setup-start-hint')?.classList.toggle('hidden', count > 0);
         if (count === 0) {
-            questionsContainer.innerHTML = '<p>Noch keine Fragen hinzugefügt</p>';
             startQuizBtn.classList.add('hidden');
             return;
         }
@@ -2266,12 +2589,16 @@ async function initializeHostFeatures(reconnectInfo) {
             const optionsHtml = answerListHtml(q);
             item.innerHTML = `
                         <div class="question-item-head">
-                            <p class="question-item-text"><strong>F${index + 1}:</strong> ${sanitizeHTML(q.question)}</p>
+                            <p class="question-item-text">${index + 1}. ${sanitizeHTML(q.question)}</p>
                             <button type="button" class="remove-question" data-index="${index}"
-                                aria-label="Frage ${index + 1} entfernen" title="Frage entfernen">✕</button>
+                                aria-label="Frage ${index + 1} entfernen" title="Frage entfernen"></button>
                         </div>
                         <ol class="question-item-options">${optionsHtml}</ol>
                     `;
+            item.querySelector('.remove-question').append(globalThis.symbols.icon('trash', 20));
+            for (const right of item.querySelectorAll('.is-correct')) {
+                right.append(globalThis.symbols.icon('check', 18, 3));
+            }
             questionsContainer.append(item);
         }
 
@@ -2399,12 +2726,7 @@ async function initializeHostFeatures(reconnectInfo) {
         const selectedCats = [...known].filter((k) => sel.has(k)).length;
         const activeCount = getActiveQuestions().length;
         if (summaryEl) {
-            const catPart =
-                selectedCats === totalCats
-                    ? `Alle ${totalCats} Kategorien`
-                    : `${selectedCats} von ${totalCats} Kategorien`;
-            const fragWord = activeCount === 1 ? 'Frage' : 'Fragen';
-            summaryEl.textContent = `${catPart} · ${activeCount} ${fragWord}`;
+            summaryEl.textContent = `${activeCount} ${activeCount === 1 ? 'Frage' : 'Fragen'} ausgewählt`;
         }
         if (toggleAllBtn) {
             const allSelected = totalCats > 0 && selectedCats === totalCats;
@@ -2440,17 +2762,15 @@ async function initializeHostFeatures(reconnectInfo) {
             const labelSpan = document.createElement('span');
             labelSpan.className = 'category-chip-label';
             labelSpan.textContent = label;
-            const countSpan = document.createElement('span');
-            countSpan.className = 'category-chip-count';
-            countSpan.textContent = String(count);
-            chip.append(labelSpan, countSpan);
+            const countSpan = make('span', 'category-chip-count', String(count));
+            chip.append(globalThis.symbols.icon('check', 16, 3.4), labelSpan, countSpan);
             chip.addEventListener('click', () => toggleCategory(key));
             return chip;
         };
 
         for (const [cat, count] of counts) listEl.append(makeChip(cat, cat, count));
         if (uncategorized > 0) {
-            listEl.append(makeChip(UNCATEGORIZED_KEY, 'Ohne Kategorie', uncategorized));
+            listEl.append(makeChip(UNCATEGORIZED_KEY, 'Ohne Thema', uncategorized));
         }
         updateCategoryFilterSummary();
     }
@@ -2467,14 +2787,8 @@ async function initializeHostFeatures(reconnectInfo) {
                 hostSessionId = msg.sessionId;
                 hostWsReconnectAttempts = 0;
                 quizState.roomId = msg.roomId.slice(0, 2) + ' ' + msg.roomId.slice(2, 4);
-                hostSetup.classList.add('hidden');
-                qrContainer.classList.remove('hidden');
-                roomIdElement.textContent = quizState.roomId;
-                const currentJoinUrl = updateJoinLink(hostRoomId);
-                generateQRCode(currentJoinUrl);
-                if (hostViewHeading) hostViewHeading.classList.remove('hidden');
                 saveActiveSession('host', hostRoomId, hostSessionId);
-                startHostLobbyMusic();
+                openWaitingRoom();
                 break;
             }
 
@@ -2551,11 +2865,10 @@ async function initializeHostFeatures(reconnectInfo) {
                     quizState.questions.length === 0
                 ) {
                     showMessage(
-                        'Nach dem Reload sind die Fragen verloren — bitte lade sie erneut hoch.',
+                        'Beim Neuladen sind die Fragen verloren gegangen. Bitte wähle das Deck noch einmal.',
                         'info'
                     );
-                    qrContainer.classList.add('hidden');
-                    hostSetup.classList.remove('hidden');
+                    showScreen(hostSetup);
                 }
                 // Results computed while we were offline go out first, so
                 // players leave the previous question's screen.
@@ -2871,13 +3184,7 @@ async function initializeHostFeatures(reconnectInfo) {
             }
             if (msg.type === 'host_reconnected') {
                 handshakeDone = true;
-                hostSetup.classList.add('hidden');
-                qrContainer.classList.remove('hidden');
-                roomIdElement.textContent = quizState.roomId;
-                const currentJoinUrl = updateJoinLink(hostRoomId);
-                generateQRCode(currentJoinUrl);
-                if (hostViewHeading) hostViewHeading.classList.remove('hidden');
-                startHostLobbyMusic();
+                openWaitingRoom();
             }
             return false;
         });
@@ -2901,6 +3208,7 @@ async function initializeHostFeatures(reconnectInfo) {
                   name: p.name,
                   avatar: p.avatar || '',
                   score: p.score,
+                  ...(p.rank ? { place: { rank: p.rank, up: p.up } } : {}),
                   hasAnswered: state.isQuestionActive && p.hasAnswered === true,
               }))
             : [];
@@ -2916,7 +3224,7 @@ async function initializeHostFeatures(reconnectInfo) {
         };
         if (state && serverPhase === 'final') {
             const q = state.shuffledQuestions[state.currentQuestionIndex];
-            payload.leaderboard = getLeaderboardData().map(({ name, score }) => ({ name, score }));
+            payload.team = teamResult();
             payload.correct = q && Array.isArray(q.shuffledCorrect) ? q.shuffledCorrect : [];
             payload.finalRevealed = !!state.finalRevealed;
         }
@@ -3019,27 +3327,14 @@ async function initializeHostFeatures(reconnectInfo) {
      * the live tally before the vote locks; once locked, shows the chosen
      * theme so the host knows what's about to play.
      */
-    /**
-     * Renders the host's lobby music selector buttons. Click switches theme +
-     * starts/stops playback. Independent from the player vote.
-     */
+    /** The music of the waiting room; gone once the class has voted. */
     function renderHostLobbyMusicOptions() {
-        const section = document.querySelector('.host-lobby-music');
-        if (section) section.classList.toggle('hidden', hostMusicLocked);
-        const el = document.querySelector('#host-lobby-music-options');
-        if (!el) return;
-        el.innerHTML = '';
-        const options = [{ id: 'none', label: 'Keine' }, ...LOBBY_MUSIC_THEMES];
-        for (const opt of options) {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'host-music-option';
-            btn.dataset.theme = opt.id;
-            btn.textContent = opt.label;
-            if (opt.id === hostLobbyMusicTheme) btn.classList.add('selected');
-            btn.addEventListener('click', () => setHostLobbyMusic(opt.id));
-            el.append(btn);
-        }
+        document.querySelector('.lobby-music').classList.toggle('hidden', hostMusicLocked);
+        lobbyMusicSelect.replaceChildren(
+            ...[...LOBBY_MUSIC_THEMES, { id: 'none', label: 'Keine' }].map(
+                (t) => new Option(t.label, t.id, false, t.id === hostLobbyMusicTheme)
+            )
+        );
     }
 
     /**
@@ -3092,27 +3387,34 @@ async function initializeHostFeatures(reconnectInfo) {
         renderHostLobbyMusicOptions();
     }
 
+    /**
+     * The vote on the game music, every option with its count. The order stays
+     * as it is, so nothing jumps while votes come in.
+     */
     function renderHostMusicStatus() {
-        const el = document.querySelector('#host-music-status');
+        const el = document.querySelector('#host-music-votes');
         if (!el) return;
-        const total = Object.values(hostMusicVoteTally).reduce((a, n) => a + (n || 0), 0);
+        const counts = LOBBY_MUSIC_VOTE_OPTIONS.map((o) => hostMusicVoteTally[o.id] || 0);
+        const total = counts.reduce((a, n) => a + n, 0);
+        const most = Math.max(...counts);
+        const title = make('h2', 'votes-title', 'Musik, noch keine Stimmen');
         if (hostMusicLocked) {
-            el.classList.remove('hidden');
             const label = LOBBY_MUSIC_THEME_LABELS[hostMusicWinner] || 'Keine Musik';
-            el.textContent = `Musik-Theme: ${label}`;
-            return;
+            title.textContent = `Musik: ${label}`;
+        } else if (total > 0) {
+            title.textContent = `Musik, ${total} ${total === 1 ? 'Stimme' : 'Stimmen'}`;
         }
-        if (total === 0) {
-            el.classList.add('hidden');
-            el.textContent = '';
-            return;
+        const list = make('ul', 'votes');
+        for (const [i, option] of LOBBY_MUSIC_VOTE_OPTIONS.entries()) {
+            const li = make('li', most > 0 && counts[i] === most ? 'leads' : '');
+            const line = document.createElement('span');
+            line.append(textSpan(option.label), textSpan(String(counts[i])));
+            const bar = document.createElement('i');
+            bar.style.setProperty('--share', `${most > 0 ? (counts[i] / most) * 100 : 0}%`);
+            li.append(line, bar);
+            list.append(li);
         }
-        el.classList.remove('hidden');
-        const parts = [];
-        for (const theme of LOBBY_MUSIC_VOTE_OPTIONS) {
-            parts.push(`${theme.label}: ${hostMusicVoteTally[theme.id] || 0}`);
-        }
-        el.textContent = `Musik-Stimmen — ${parts.join(' · ')}`;
+        el.replaceChildren(title, list);
     }
 
     /**
@@ -3142,51 +3444,64 @@ async function initializeHostFeatures(reconnectInfo) {
         hostWs.send(JSON.stringify({ type: 'set_categories', categories: ordered }));
     }
 
-    /**
-     * Refreshes the displayed list of players from local state (no DB query needed).
-     */
+    /** Show everyone who joined, in the waiting room and as a count. */
     function refreshPlayerDisplay() {
         const allPlayers = getNonHostPlayers();
         const connectedCount = getConnectedNonHostPlayers().length;
 
         playerCountElement.textContent = connectedCount.toString();
+        document.querySelector('#player-count-words').textContent =
+            connectedCount === 1 ? 'ist dabei' : 'sind dabei';
         totalPlayers.textContent = connectedCount.toString();
 
         // Names can only be replaced before the first question.
         const canRename = quizState.serverPhase === 'lobby' && !quizState.isQuestionActive;
-        playersList.innerHTML = '';
-        for (const p of allPlayers) {
-            const i = document.createElement('div');
-            i.className = 'player-item';
-            if (p.isConnected === false) i.classList.add('disconnected');
-            const avatarHtml = p.avatar
-                ? `<span class="player-avatar" aria-hidden="true">${sanitizeHTML(p.avatar)}</span>`
-                : '';
-            const offlineSuffix = p.isConnected === false ? ' (getrennt)' : '';
-            i.innerHTML = `${avatarHtml}<span class="player-name">${sanitizeHTML(p.name)}${sanitizeHTML(offlineSuffix)}</span>`;
-            if (canRename) {
-                const renameBtn = document.createElement('button');
-                renameBtn.type = 'button';
-                renameBtn.className = 'player-rename-btn';
-                renameBtn.textContent = '🎲';
-                renameBtn.title = 'Namen durch einen Zufallsnamen ersetzen';
-                renameBtn.setAttribute(
-                    'aria-label',
-                    `Namen von ${p.name} durch einen Zufallsnamen ersetzen`
-                );
-                renameBtn.addEventListener('click', () => censorPlayerName(p.id));
-                i.append(renameBtn);
-            }
-            playersList.append(i);
-        }
+        let crowd = 'class';
+        if (allPlayers.length > 30) crowd = allPlayers.length > 35 ? 'crowd' : 'many';
+        playersList.dataset.crowd = crowd;
 
-        // Keep the "Fragen starten" button visible as long as someone has
-        // ever joined this room, even if they're momentarily disconnected
-        // (e.g. mid-reload). Otherwise the button vanishes during the brief
+        // Only new names slide in: keep the ones already on the board.
+        const known = new Map([...playersList.children].map((li) => [li.dataset.id, li]));
+        playersList.replaceChildren(
+            ...allPlayers.map((p) => {
+                const li = known.get(p.id) ?? make('li', 'player-item');
+                li.dataset.id = p.id;
+                const gone = p.isConnected === false;
+                li.classList.toggle('disconnected', gone);
+                li.classList.toggle('long-name', p.name.length > 7);
+                li.replaceChildren(avatarSpan(p.avatar), make('span', 'player-name', p.name));
+                if (gone) li.append(make('span', 'sr-only', '(getrennt)'));
+                if (canRename) li.append(renameButton(p));
+                return li;
+            })
+        );
+
+        // Keep the start button visible as long as someone has ever joined
+        // this room, even if they're momentarily disconnected (e.g.
+        // mid-reload). Otherwise the button vanishes during the brief
         // player_left → player_reconnected window and the host gets stuck
         // unable to click. The click handler still guards against actually
         // starting with 0 connected.
         startQuestionsBtn.classList.toggle('hidden', allPlayers.length === 0);
+    }
+
+    /**
+     * The whole chip is the button, so a teacher taps the name that has to go
+     * and the class sees no extra signs.
+     * @param {{id: string, name: string}} player
+     * @returns {HTMLButtonElement}
+     */
+    function renameButton(player) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'player-rename-btn';
+        btn.title = 'Namen durch einen Zufallsnamen ersetzen';
+        btn.setAttribute(
+            'aria-label',
+            `Namen von ${player.name} durch einen Zufallsnamen ersetzen`
+        );
+        btn.addEventListener('click', () => censorPlayerName(player.id));
+        return btn;
     }
 
     /**
@@ -3264,11 +3579,11 @@ async function initializeHostFeatures(reconnectInfo) {
         return joinUrl; // Return the URL for QR code generation
     }
 
-    /** Hides the between-rounds buttons (next / last / final results). */
+    /** Nothing to click while the next screen is on its way. */
     function hideRoundButtons() {
-        showNextBtn.classList.add('hidden');
-        showLastBtn.classList.add('hidden');
-        showResultsBtn.classList.add('hidden');
+        for (const btn of [showStandingsBtn, showNextBtn, showLastBtn, showResultsBtn]) {
+            btn.classList.add('hidden');
+        }
     }
 
     /**
@@ -3318,53 +3633,23 @@ async function initializeHostFeatures(reconnectInfo) {
             p.hasAnswered = false;
         }
 
-        // Phase 1: raise the veil and play the new_question stinger. The
-        // question is *not* visible to host or players yet — the veil covers
-        // the host screen and players still see the previous view.
-        // While the veil is up, surface the upcoming question's categories
-        // (if any) so the audience gets a few seconds of mental priming on
-        // the topic before the question text appears.
-        const veilTheme = hostMusicWinner || hostLobbyMusicTheme || 'none';
-        const upcomingCategories = Array.isArray(currentQuestion.categories)
-            ? currentQuestion.categories
-            : [];
-        setVeilCategories(
-            upcomingCategories,
-            'Nächste Frage',
-            isDoublePointsRound(quizState.currentQuestionIndex)
-        );
-        raisePhaseVeil(veilTheme);
+        // Phase 1: raise the topic screen and play the new_question stinger.
+        // The question is *not* visible to host or players yet; players still
+        // see their last result. These seconds are for everything that is not
+        // needed to answer: topic, number, kind of question, double points.
+        fillTopicScreen({
+            index: quizState.currentQuestionIndex,
+            total: roundCount(),
+            categories: currentQuestion.categories,
+            matching: Array.isArray(currentQuestion.pairs),
+            isDouble: isDoublePointsRound,
+        });
+        raisePhaseVeil();
 
         // Phase 2: when the stinger ends, the reveal callback fires the
         // simultaneous DOM swap on host + sends start_question to players.
         const reveal = () => {
-            // Make sure the right host containers are visible (covers both
-            // first-question case and between-question case).
-            qrContainer.classList.add('hidden');
-            hostResults.classList.add('hidden');
-            hostQuestionDisplay.classList.remove('hidden');
-
-            // Populate the question UI.
-            currentQuestionTextEl.textContent = currentQuestion.question;
-            renderQuestionCode(
-                currentQuestionCodeEl,
-                currentQuestion.code,
-                currentQuestion.codeLanguage
-            );
-            renderHostQuestionBody(currentQuestion, false);
-            questionCounterEl.textContent = `Frage ${quizState.currentQuestionIndex + 1} von ${quizState.shuffledQuestions.length}`;
-            setDoublePointsBadge(
-                doublePointsBadgeEl,
-                isDoublePointsRound(quizState.currentQuestionIndex)
-            );
-            answersCount.textContent = '0';
-            totalPlayers.textContent = getNonHostPlayerCount().toString();
-
-            showNextBtn.classList.add('hidden');
-            showLastBtn.classList.add('hidden');
-            showResultsBtn.classList.add('hidden');
-            hostScoreboardEl.classList.add('hidden');
-            if (hostViewHeading) hostViewHeading.classList.add('hidden');
+            displayHostQuestion(currentQuestion);
 
             // Anchor the timer's wall-clock at the actual reveal moment,
             // not when the stinger started — fair scoring.
@@ -3392,6 +3677,24 @@ async function initializeHostFeatures(reconnectInfo) {
     }
 
     /**
+     * The running question: nothing on the board but question, answers, time
+     * and the number of answers.
+     * @param {object} question - a started question (shuffledOptions set)
+     */
+    function displayHostQuestion(question) {
+        hostQuestionDisplay.dataset.phase = 'question';
+        questionCounterEl.textContent = `Frage ${quizState.currentQuestionIndex + 1} von ${roundCount()}`;
+        currentQuestionTextEl.textContent = question.question;
+        renderQuestionCode(currentQuestionCodeEl, question.code, question.codeLanguage);
+        renderHostQuestionBody(question, false);
+        answersCount.textContent = '0';
+        totalPlayers.textContent = getNonHostPlayerCount().toString();
+        hideRoundButtons();
+        showScreen(hostQuestionDisplay);
+        fitStage(hostQuestionDisplay);
+    }
+
+    /**
      * The answer area of the host's question screen: the options (or a
      * matching card's terms and assignments) while the question runs; on
      * reveal also what is correct and how many players chose it.
@@ -3400,105 +3703,123 @@ async function initializeHostFeatures(reconnectInfo) {
      */
     function renderHostQuestionBody(question, revealed) {
         const options = question.shuffledOptions || question.options;
-        hostCurrentOptionsEl.classList.toggle('host-matching', Boolean(question.liveMatching));
-        if (question.liveMatching) {
+        const { liveMatching } = question;
+        hostCurrentOptionsEl.classList.toggle('host-matching', Boolean(liveMatching));
+        setMatchingColumns(
+            hostCurrentOptionsEl,
+            options.slice(0, liveMatching?.left ?? 0),
+            liveMatching ? options.slice(liveMatching.left) : []
+        );
+        if (liveMatching) {
             if (revealed) displayHostMatchingResult(question);
-            else displayHostMatching(options, question.liveMatching.left);
-            return;
+            else displayHostMatching(options, liveMatching.left);
+        } else if (revealed) {
+            displayHostSolution(question);
+        } else {
+            hostCurrentOptionsEl.replaceChildren(
+                ...options.map((option, index) => {
+                    const li = document.createElement('li');
+                    li.append(letterBadge(index), make('span', 'option-text', option));
+                    return li;
+                })
+            );
         }
-        if (!revealed) {
-            displayHostOptions(options, []);
-            return;
-        }
-        const optionCounts = Array.from({ length: options.length }).fill(0);
-        for (const p of getNonHostPlayers()) {
-            for (const ansIndex of Array.isArray(p.currentAnswer) ? p.currentAnswer : []) {
-                if (optionCounts[ansIndex] !== undefined) optionCounts[ansIndex]++;
-            }
-        }
-        displayHostOptions(options, question.shuffledCorrect, optionCounts);
     }
 
     /**
      * A running matching question on the big screen: terms and assignments
-     * side by side, as on the phones.
+     * side by side, as on the phones. Two separate stacks, far apart: a term
+     * and an assignment side by side would read as a pair (and the shuffle
+     * sometimes makes it one).
      * @param {string[]} options - terms first, then assignments
      * @param {number} leftCount - how many of the options are terms
      */
     function displayHostMatching(options, leftCount) {
-        hostCurrentOptionsEl.innerHTML = '';
-        const head = document.createElement('li');
-        head.className = 'host-match-head';
-        head.append(textSpan('Begriffe'), textSpan('Zuordnungen'));
-        // Two separate stacks, not rows: a term and an assignment side by
-        // side would read as a pair (and the shuffle sometimes makes it one).
-        const cols = document.createElement('li');
-        cols.className = 'host-match-cols';
-        for (const texts of [options.slice(0, leftCount), options.slice(leftCount)]) {
-            const col = document.createElement('div');
-            col.className = 'host-match-col';
-            for (const text of texts) {
-                const item = textSpan(text);
-                item.className = 'host-match-item';
-                col.append(item);
-            }
-            cols.append(col);
-        }
-        hostCurrentOptionsEl.append(head, cols);
+        hostCurrentOptionsEl.replaceChildren(
+            ...[options.slice(0, leftCount), options.slice(leftCount)].map((texts) => {
+                const col = make('li', 'host-match-col');
+                col.append(...texts.map((text) => make('span', 'host-match-item', text)));
+                return col;
+            })
+        );
     }
 
     /**
-     * A finished matching question on the big screen: each correct pair with
-     * how many players made it, then the assignments that fit no term.
+     * The right pairs, joined, with how many players made each; assignments
+     * that belong to no term follow below.
      * @param {object} question
      */
     function displayHostMatchingResult(question) {
-        hostCurrentOptionsEl.innerHTML = '';
         const options = question.shuffledOptions;
         const correct = question.shuffledCorrect;
         const answers = getNonHostPlayers().map((p) => pairKeys(p.currentAnswer));
         const pairedRights = new Set();
+        const rows = [];
         for (let i = 0; i + 1 < correct.length; i += 2) {
             const [l, r] = [correct[i], correct[i + 1]];
             pairedRights.add(r);
             const made = answers.filter((keys) => keys.has(`${l}:${r}`)).length;
-            const li = document.createElement('li');
-            li.className = 'correct';
-            li.textContent = `${options[l]} → ${options[r]} (${made}× richtig)`;
-            hostCurrentOptionsEl.append(li);
+            const joint = make('i', 'solution-joint');
+            const li = make('li', 'right');
+            li.append(
+                make('span', 'option-text', options[l]),
+                joint,
+                make('span', 'option-text', options[r]),
+                votesBar(made)
+            );
+            rows.push(li);
         }
         for (let r = question.liveMatching.left; r < options.length; r++) {
             if (pairedRights.has(r)) continue;
             const li = document.createElement('li');
-            li.textContent = `${options[r]} – passt zu keinem Begriff`;
-            hostCurrentOptionsEl.append(li);
+            li.append(make('span', 'option-text', `„${options[r]}“ passt zu keinem Begriff.`));
+            rows.push(li);
         }
+        hostCurrentOptionsEl.replaceChildren(...rows);
     }
 
     /**
-     * Displays the question options on the host side.
-     * @param {string[]} options - An array of option strings (already shuffled if applicable).
-     * @param {number[]} [correctIndices] - An optional array of indices for correct answers (already re-mapped if applicable).
-     * @param {number[]} [optionCounts] - An optional array of counts for each option selected by players.
+     * The options with what was right and how many ticked each one. Everyone
+     * may tick several, so the counts do not add up to the class.
+     * @param {object} question
      */
-    function displayHostOptions(options, correctIndices = [], optionCounts = []) {
-        hostCurrentOptionsEl.innerHTML = '';
-        const correctSet = new Set(correctIndices);
-        for (const [index, option] of options.entries()) {
-            const li = document.createElement('li');
-            const letter = document.createElement('span');
-            letter.className = 'option-letter';
-            letter.textContent = optionLetter(index);
-            let optionText = option;
-            if (optionCounts && optionCounts[index] !== undefined) {
-                optionText += ` (${optionCounts[index]}× gewählt)`;
+    function displayHostSolution(question) {
+        const options = question.shuffledOptions;
+        const right = new Set(question.shuffledCorrect);
+        const counts = Array.from({ length: options.length }, () => 0);
+        for (const p of getNonHostPlayers()) {
+            for (const index of Array.isArray(p.currentAnswer) ? p.currentAnswer : []) {
+                if (counts[index] !== undefined) counts[index]++;
             }
-            li.append(letter, document.createTextNode(optionText));
-            if (correctSet.has(index)) {
-                li.classList.add('correct');
-            }
-            hostCurrentOptionsEl.append(li);
         }
+        hostCurrentOptionsEl.replaceChildren(
+            ...options.map((option, index) => {
+                const li = make('li', right.has(index) ? 'right' : '');
+                const text = make('span', 'solution-text option-text');
+                text.append(textSpan(option));
+                if (right.has(index)) {
+                    text.append(
+                        globalThis.symbols.levelMark(3, 64, 'check'),
+                        make('span', 'sr-only', 'richtig')
+                    );
+                }
+                li.append(letterBadge(index), text, votesBar(counts[index]));
+                return li;
+            })
+        );
+    }
+
+    /**
+     * How many players chose something, as a bar and a number.
+     * @param {number} count
+     * @returns {HTMLElement}
+     */
+    function votesBar(count) {
+        const bar = document.createElement('i');
+        bar.style.setProperty('--share', String((count / Math.max(1, answerers().length)) * 100));
+        const el = make('span', 'solution-votes');
+        el.append(bar, make('strong', '', String(count)));
+        return el;
     }
 
     /**
@@ -3521,8 +3842,9 @@ async function initializeHostFeatures(reconnectInfo) {
             // A matching round: which options are terms, how many pairs it
             // needs, and which column's tiles can take several partners.
             ...(question.liveMatching ? { matching: question.liveMatching } : {}),
+            ...(Array.isArray(question.categories) ? { categories: question.categories } : {}),
             index: quizState.currentQuestionIndex,
-            total: quizState.shuffledQuestions.length,
+            total: roundCount(),
             duration: quizState.questionDurations[quizState.currentQuestionIndex],
             doublePoints: isDoublePointsRound(quizState.currentQuestionIndex),
         };
@@ -3579,6 +3901,7 @@ async function initializeHostFeatures(reconnectInfo) {
      */
     function startTimer(durationSeconds) {
         timerBar.style.width = '100%';
+        timerSeconds.textContent = String(durationSeconds);
         if (hostTimerInterval) clearInterval(hostTimerInterval);
         if (hostEndQuestionTimeout) {
             clearTimeout(hostEndQuestionTimeout);
@@ -3592,6 +3915,7 @@ async function initializeHostFeatures(reconnectInfo) {
             const elapsed = Date.now() - timerStartTime;
             const remaining = Math.max(0, totalDurationMs - elapsed);
             timerBar.style.width = `${(remaining / totalDurationMs) * 100}%`;
+            timerSeconds.textContent = String(Math.ceil(remaining / 1000));
 
             if (remaining <= 0) {
                 // Wait a grace period for client auto-submits to arrive
@@ -3648,72 +3972,26 @@ async function initializeHostFeatures(reconnectInfo) {
 
         quizState.isQuestionActive = false;
 
-        // Phase 1 (no veil yet): reveal correct answers in-place on the
-        // question display so the audience can see what was right while the
-        // time_up stinger plays.
+        // The solution takes the place of the question and stays until the
+        // teacher goes on: this is the moment to explain. The button comes
+        // with the end of the jingle, so a late tap cannot skip the solution.
         const currentQuestion = quizState.shuffledQuestions[quizState.currentQuestionIndex];
-        renderHostQuestionBody(currentQuestion, true);
-
         calculateScores();
+        hostQuestionDisplay.dataset.phase = 'solution';
+        solutionSummaryEl.textContent = solutionSummary(currentQuestion);
+        renderHostQuestionBody(currentQuestion, true);
+        fitStage(hostQuestionDisplay);
         await sendResultsToPlayers();
 
-        // Phase 2: play the time_up stinger. On its end, raise the veil over
-        // the question display, swap to the leaderboard, then drop the veil
-        // with the scoreboard flying in. The leaderboard loop crossfades in
-        // right after, queued via the stinger's followLoop.
-        const veilTheme = hostMusicWinner || hostLobbyMusicTheme || 'none';
-        const isFinal =
-            quizState.endRequested ||
-            quizState.currentQuestionIndex >= quizState.shuffledQuestions.length - 1;
-
-        const goToLeaderboard = () => {
-            // No category priming on the question→leaderboard veil; this is
-            // a "round over" beat, not a "topic incoming" cue.
-            setVeilCategories([]);
-            raisePhaseVeil(veilTheme);
-            // Hold a beat (~180 ms — the veil's fade-in) before swapping the
-            // DOM under the cover of full-opacity veil, then drop the veil
-            // and fly-in the scoreboard.
-            setTimeout(() => {
-                if (isFinal) {
-                    // Finale: keep the standings hidden so the podium stays a
-                    // surprise. Rendering the Top-10 here would spoil who wins
-                    // before "Endergebnisse anzeigen" is even pressed. The host
-                    // screen holds on the just-answered question (correct
-                    // answers + counts) and only the reveal button flies in.
-                    hostScoreboardEl.classList.add('hidden');
-                    showNextBtn.classList.add('hidden');
-                    showLastBtn.classList.add('hidden');
-                    showResultsBtn.classList.remove('hidden');
-                    lowerPhaseVeil();
-                    flyInElement(showResultsBtn, 'phase-burst-up');
-                } else {
-                    displayCurrentScoreboard();
-                    showNextBtn.classList.remove('hidden');
-                    showResultsBtn.classList.add('hidden');
-                    // Offer the early-finish shortcut only when it would
-                    // actually skip questions — i.e. the *next* question isn't
-                    // already the last one (otherwise "Nächste Frage" leads to
-                    // the finale anyway and "Letzte Frage" would be redundant).
-                    if (quizState.currentQuestionIndex < quizState.shuffledQuestions.length - 2) {
-                        showLastBtn.classList.remove('hidden');
-                    } else {
-                        showLastBtn.classList.add('hidden');
-                    }
-                    lowerPhaseVeil();
-                    // Stronger entrance for the leaderboard panel itself —
-                    // 60 px slide + slight scale-up while the rows inside
-                    // stagger top-to-bottom with a winner pop on rank-1.
-                    flyInElement(hostScoreboardEl, 'phase-burst-up');
-                }
-            }, 200);
+        // After the last question there are no standings: they would give away
+        // who wins.
+        const goOnBtn = isLastRound() ? showResultsBtn : showStandingsBtn;
+        const offerNext = () => {
+            goOnBtn.classList.remove('hidden');
+            goOnBtn.focus({ preventScroll: true });
         };
-
-        if (hostMusicEngine) {
-            hostMusicEngine.playStinger('time_up', 'leaderboard', goToLeaderboard);
-        } else {
-            setTimeout(goToLeaderboard, 250);
-        }
+        if (hostMusicEngine) hostMusicEngine.playStinger('time_up', 'leaderboard', offerNext);
+        else setTimeout(offerNext, 250);
     }
 
     /**
@@ -3726,10 +4004,25 @@ async function initializeHostFeatures(reconnectInfo) {
      * @returns {boolean}
      */
     function isDoublePointsRound(index) {
-        const numQuestions = quizState.shuffledQuestions.length;
-        const isFinale = quizState.endRequested || index === numQuestions - 1;
+        const isFinale = index === roundCount() - 1;
         const isEveryNth = (index + 1) % DOUBLE_POINTS_EVERY === 0;
         return isFinale || isEveryNth;
+    }
+
+    /**
+     * How many questions this game has: fewer than loaded once the teacher
+     * has called the last one.
+     * @returns {number}
+     */
+    function roundCount() {
+        return quizState.endRequested
+            ? quizState.currentQuestionIndex + 1
+            : quizState.shuffledQuestions.length;
+    }
+
+    /** @returns {boolean} whether the current question is the last one */
+    function isLastRound() {
+        return quizState.currentQuestionIndex >= roundCount() - 1;
     }
 
     /**
@@ -3758,12 +4051,14 @@ async function initializeHostFeatures(reconnectInfo) {
             : 1;
 
         for (const p of getNonHostPlayers()) {
+            p.share = 0;
             if (p.currentAnswer && p.currentAnswer.length > 0) {
                 // Share of the points: neither ticking extra options nor
                 // linking everything to everything pays off.
                 const adjustedRatio = currentQ.liveMatching
                     ? matchingScoreRatio(currentQ.shuffledCorrect, p.currentAnswer)
                     : mcScoreRatio(currentQ.shuffledCorrect, p.currentAnswer);
+                p.share = adjustedRatio;
 
                 if (adjustedRatio > 0) {
                     let timeTaken = p.answerTime === null ? totalQuestionTime : p.answerTime;
@@ -3779,6 +4074,36 @@ async function initializeHostFeatures(reconnectInfo) {
                 }
             }
         }
+
+        const players = answerers();
+        quizState.rounds.push({
+            categories: (Array.isArray(currentQ.categories) ? currentQ.categories : [])
+                .filter((c) => typeof c === 'string' && c.trim())
+                .map((c) => c.trim()),
+            sum: players.reduce((sum, p) => sum + p.share, 0),
+            count: players.length,
+        });
+        updatePlaces();
+    }
+
+    /** @returns {{percent: number, goal: number|null}} */
+    function teamResult() {
+        const { percent, shown } = quizState.classGoal;
+        return { percent: percentOf(quizState.rounds), goal: shown ? percent : null };
+    }
+
+    /**
+     * What the class got right per topic, best first.
+     * @returns {Array<{name: string, percent: number}>}
+     */
+    function topicResults() {
+        const topics = new Set(quizState.rounds.flatMap((r) => r.categories));
+        return [...topics]
+            .map((name) => ({
+                name,
+                percent: percentOf(quizState.rounds.filter((r) => r.categories.includes(name))),
+            }))
+            .toSorted((a, b) => b.percent - a.percent);
     }
 
     /**
@@ -3786,24 +4111,24 @@ async function initializeHostFeatures(reconnectInfo) {
      */
     async function sendResultsToPlayers() {
         const currentQ = quizState.shuffledQuestions[quizState.currentQuestionIndex];
-        const isFinalQ =
-            quizState.endRequested ||
-            quizState.currentQuestionIndex === quizState.shuffledQuestions.length - 1;
-        // Optimize: Only send leaderboard on final question
-        const leaderboardData = isFinalQ ? getLeaderboardData() : null;
+        const isFinalQ = isLastRound();
 
-        // Build playerScores map so server can store scores for reconnection
+        // Scores let the server restore a player on reconnect; the place goes
+        // to that player only. Names and points of others never reach a phone.
         const playerScores = {};
+        const playerPlaces = {};
         for (const p of getNonHostPlayers()) {
             playerScores[p.id] = p.score;
+            playerPlaces[p.id] = { rank: p.rank, up: p.up };
         }
 
         const resultsPayload = {
             type: 'send_results',
             correct: currentQ.shuffledCorrect,
             isFinal: isFinalQ,
-            leaderboard: leaderboardData,
-            playerScores: playerScores,
+            playerScores,
+            playerPlaces,
+            team: teamResult(),
         };
         quizState.serverPhase = isFinalQ ? 'final' : 'result';
         if (!hostWs || hostWs.readyState !== WebSocket.OPEN) {
@@ -3816,59 +4141,93 @@ async function initializeHostFeatures(reconnectInfo) {
     }
 
     /**
-     * Displays the current scoreboard (top 10) on the host side.
+     * Between two questions: the class result first, then the greatest jump,
+     * and only the five in front. Everyone else finds their place on their
+     * own phone.
      */
     function displayCurrentScoreboard() {
-        const sortedPlayers = getLeaderboardData(); // This function already filters out the host
-        scoreboardListEl.innerHTML = '';
-        hostScoreboardEl.classList.remove('hidden');
-        // The list children animate in via `.phase-stagger`. Removing the
-        // class first then re-adding on the next frame restarts the stagger
-        // for every reveal (between every question), not just the first.
-        scoreboardListEl.classList.remove('phase-stagger');
-        requestAnimationFrame(() => scoreboardListEl.classList.add('phase-stagger'));
-        // No music call here: the leaderboard loop is queued by `endQuestion`
-        // (after the time_up stinger) and starts itself once the stinger ends.
+        const { percent, goal } = teamResult();
+        fillClassResult(document.querySelector('#class-result'), percent, goal);
+        const left = roundCount() - quizState.currentQuestionIndex - 1;
+        document.querySelector('#questions-left').textContent =
+            left === 1 ? 'Noch 1 Frage' : `Noch ${left} Fragen`;
+        fillBiggestJump();
+        scoreboardListEl.replaceChildren(
+            ...getLeaderboardData()
+                .slice(0, 5)
+                .map((p, i) => rankRow(p, i))
+        );
 
-        const topPlayers = sortedPlayers.slice(0, 10);
+        // Finishing early only makes sense while it would skip a question.
+        showLastBtn.classList.toggle('hidden', left < 2);
+        showNextBtn.classList.remove('hidden');
+        showScreen(hostScoreboardEl);
+        showNextBtn.focus({ preventScroll: true });
+    }
 
-        if (topPlayers.length === 0) {
-            scoreboardListEl.innerHTML = '<li>Noch keine Spieler.</li>';
-            return;
-        }
-
-        // Equal points, equal place (two players on 0 are both 1st).
-        const ranks = competitionRanks(sortedPlayers.map((p) => p.score));
-        for (const [idx, p] of topPlayers.entries()) {
-            const li = document.createElement('li');
-            li.className = 'scoreboard-item';
-            if (ranks[idx] <= 3) li.classList.add(`rank-${ranks[idx]}`);
-            const avatarHtml = p.avatar
-                ? `<span class="player-avatar" aria-hidden="true">${sanitizeHTML(p.avatar)}</span>`
-                : '';
-            li.innerHTML = `<span class="player-row"><span class="player-rank">${ranks[idx]}.</span>${avatarHtml}<span class="player-name">${sanitizeHTML(p.name)}</span></span><span class="player-score">${Math.round(p.score)} Punkte</span>`;
-            scoreboardListEl.append(li);
-        }
+    /** Who moved up most since the last question; hidden when nobody did. */
+    function fillBiggestJump() {
+        const jumper = getNonHostPlayers().toSorted((a, b) => (b.up || 0) - (a.up || 0))[0];
+        const el = document.querySelector('#biggest-jump');
+        el.classList.toggle('hidden', !jumper?.up);
+        if (!jumper?.up) return;
+        const text = document.createElement('div');
+        text.append(
+            make('h2', '', 'Größter Sprung'),
+            make('strong', '', jumper.name),
+            textSpan(`${jumper.up} ${jumper.up === 1 ? 'Platz' : 'Plätze'} nach vorn`)
+        );
+        el.replaceChildren(avatarSpan(jumper.avatar), text);
     }
 
     /**
-     * Shows the final results leaderboard on the host side.
+     * Displays the final results screen.
      */
     function showFinalResults() {
-        hostQuestionDisplay.classList.add('hidden');
-        hostResults.classList.remove('hidden'); // Ensure host results view is shown
-        if (hostViewHeading) hostViewHeading.classList.remove('hidden'); // Show "Quiz hosten" heading
-
+        // With a single topic the board "Was sitzt schon?" would repeat the
+        // class result; the way to a new quiz is then right here.
+        const hasTopics = topicResults().length > 1;
+        showTopicsBtn.classList.toggle('hidden', !hasTopics);
+        if (!hasTopics) showTopicsBtn.after(newQuizBtn);
         displayLeaderboard(true); // animated podium reveal + confetti + applause
-        flyInElement(hostResults);
+        showScreen(hostResults);
         quizState.finalRevealed = true;
 
-        // Unveil the ranking on the players' phones in sync with the podium.
-        // The final standings were already sent (withheld client-side) with the
-        // last 'result'; this is just the go-ahead to render them.
+        // Show the players their own place in sync with the podium. It was
+        // already sent with the last 'result'; this is just the go-ahead.
         if (hostWs && hostWs.readyState === WebSocket.OPEN) {
             hostWs.send(JSON.stringify({ type: 'reveal_final' }));
         }
+    }
+
+    /** After the podium: which topics sit, which need another look. */
+    function displayTopics() {
+        document.querySelector('#topics-total').textContent =
+            `Gemeinsam ${teamResult().percent} % richtig`;
+        const all = topicResults();
+        // Eight fit legibly: the four best and the four weakest.
+        const topics = all.length > 8 ? [...all.slice(0, 4), ...all.slice(-4)] : all;
+        const list = document.querySelector('#topics-list');
+        list.toggleAttribute('data-many', topics.length > 5);
+        list.replaceChildren(
+            ...topics.map(({ name, percent }) => {
+                const level = percentLevel(percent);
+                const fill = document.createElement('i');
+                fill.style.setProperty('--share', String(percent));
+                fill.style.background = `var(--level-${level})`;
+                const bar = make('span', 'topic-bar');
+                bar.append(fill);
+                const li = document.createElement('li');
+                li.append(
+                    globalThis.symbols.levelMark(level, 76),
+                    textSpan(name),
+                    bar,
+                    make('strong', '', `${percent} %`)
+                );
+                return li;
+            })
+        );
+        showScreen(hostTopics);
     }
 
     // Pending reveal timers for the podium, cleared on each render so a fast
@@ -3885,91 +4244,67 @@ async function initializeHostFeatures(reconnectInfo) {
      *   appears at once with no audio/confetti.
      */
     function displayLeaderboard(animate = false) {
-        const sortedPlayers = getLeaderboardData(); // This function already filters out the host
-        leaderboard.innerHTML = '';
+        const sortedPlayers = getLeaderboardData();
+        leaderboard.replaceChildren();
 
         for (const t of podiumRevealTimers) clearTimeout(t);
         podiumRevealTimers = [];
-
-        if (sortedPlayers.length === 0) {
-            leaderboard.innerHTML = '<p>Noch keine Spieler in der Rangliste.</p>';
-            return;
-        }
 
         const reduceMotion =
             globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
         const staged = animate && !reduceMotion;
 
+        // Equal points, equal place: tied players share pedestal height and
+        // number.
         const top3 = sortedPlayers.slice(0, 3);
-        const rest = sortedPlayers.slice(3);
+        const ranks = top3.map((p) => p.rank);
         const winnerAvatar = top3[0]?.avatar || undefined;
-        const MEDALS = ['🥇', '🥈', '🥉'];
-        // Equal points, equal place: tied players share pedestal, medal and
-        // number (two winners both get the crown).
-        const ranks = competitionRanks(sortedPlayers.map((p) => p.score));
 
-        // Podium — DOM order is 2nd · 1st · 3rd so the tallest pedestal sits in
-        // the middle. `layout` lists the slots (0 = first in the ranking) that exist.
-        const podium = document.createElement('div');
-        podium.className = 'podium';
-        const layout = [];
-        if (top3[1]) layout.push(1);
-        layout.push(0); // the winner is always present here
-        if (top3[2]) layout.push(2);
-
+        // Podium: 2nd, 1st, 3rd from left to right, so the tallest pedestal
+        // stands in the middle. `layout` lists the slots that exist.
+        const podium = make('div', 'podium');
+        const columns = { 1: 1, 0: 2, 2: 3 };
+        const layout = [1, 0, 2].filter((slot) => top3[slot]);
         const placeEls = {};
         for (const slot of layout) {
             const p = top3[slot];
-            const rank = ranks[slot];
-            const place = document.createElement('div');
-            place.className = `podium-place podium-${rank}`;
-            if (rank === 1) place.classList.add('podium-winner');
+            const place = make('div', 'podium-place');
+            place.dataset.rank = String(p.rank);
+            place.style.gridColumn = String(columns[slot]);
             if (staged) place.classList.add('podium-pending');
-            const avatar = p.avatar
-                ? `<span class="podium-avatar" aria-hidden="true">${sanitizeHTML(p.avatar)}</span>`
-                : '';
-            const crown =
-                rank === 1 ? '<span class="podium-crown" aria-hidden="true">👑</span>' : '';
-            place.innerHTML =
-                crown +
-                `<span class="podium-medal" aria-hidden="true">${MEDALS[rank - 1]}</span>` +
-                avatar +
-                `<span class="podium-name">${sanitizeHTML(p.name)}</span>` +
-                `<span class="podium-score">${Math.round(p.score)} Punkte</span>` +
-                `<div class="podium-pedestal"><span class="podium-rank">${rank}</span></div>`;
+            const avatar = avatarSpan(p.avatar);
+            avatar.className = 'podium-avatar';
+            place.append(
+                avatar,
+                make('span', 'podium-name', p.name),
+                make('span', 'podium-score', pointsText(p.score)),
+                make('div', 'podium-pedestal', String(p.rank))
+            );
             podium.append(place);
             placeEls[slot] = place;
         }
-        leaderboard.append(podium);
 
-        // Ranks 4+ as a plain list below the podium.
-        let restList = null;
-        if (rest.length > 0) {
-            restList = document.createElement('div');
-            restList.className = 'podium-rest';
-            if (staged) restList.classList.add('podium-pending');
-            for (const [idx, p] of rest.entries()) {
-                const row = document.createElement('div');
-                row.className = 'leaderboard-item';
-                const avatarHtml = p.avatar
-                    ? `<span class="player-avatar" aria-hidden="true">${sanitizeHTML(p.avatar)}</span>`
-                    : '';
-                row.innerHTML = `<span class="player-row"><span class="player-rank">${ranks[idx + 3]}.</span>${avatarHtml}<span class="player-name">${sanitizeHTML(p.name)}</span></span><span class="player-score">${Math.round(p.score)} Punkte</span>`;
-                restList.append(row);
-            }
-            leaderboard.append(restList);
-        }
+        // Beside it only places four and five, and what the class did together.
+        const restList = make('div', 'podium-rest');
+        if (staged) restList.classList.add('podium-pending');
+        const rest = make('ol', 'rank-list');
+        rest.append(...sortedPlayers.slice(3, 5).map((p, i) => rankRow(p, i)));
+        const classResult = make('section', 'class-result');
+        const { percent, goal } = teamResult();
+        fillClassResult(classResult, percent, goal);
+        restList.append(rest, classResult);
+        leaderboard.append(podium, restList);
 
         if (!staged) return; // static render: all visible, no fx
 
         // Staged reveal: 3rd → 2nd → 1st (tied places at once), climaxing on the winner with the
         // ovation, then the confetti once the winner has popped in (one show,
         // not two on top of each other), then — after the cannons have peaked —
-        // the rest of the field slides in.
+        // places four and five and the class result.
         const schedule = (fn, delay) => podiumRevealTimers.push(setTimeout(fn, delay));
         const BASE = 250;
         const STEP = 700;
-        const WINNER_POP_MS = 620; // quiz.css: podium-winner-pop
+        const WINNER_POP_MS = 620; // quiz.css: rise
         const CANNON_PEAK_MS = 1000;
         // One step per place, lowest first; tied players step up together.
         const revealRanks = [...new Set(layout.map((slot) => ranks[slot]))].toSorted(
@@ -3992,7 +4327,7 @@ async function initializeHostFeatures(reconnectInfo) {
         // Confetti stays on the winner alone, for the climax.
         const confettiAt = winnerDelay + WINNER_POP_MS;
         schedule(() => triggerConfetti(winnerAvatar, 'grand'), confettiAt);
-        if (restList) schedule(() => revealPodiumElement(restList), confettiAt + CANNON_PEAK_MS);
+        schedule(() => revealPodiumElement(restList), confettiAt + CANNON_PEAK_MS);
     }
 }
 
@@ -4010,9 +4345,10 @@ let selectedAnswers = [];
 let playerHasSubmitted = false;
 let playerWasAutoSubmitted = false;
 let playerScore = 0;
-// The player's name as the server knows it (after sanitizing or a teacher's
-// rename), to find their own row in the final ranking.
-let playerDisplayName = null;
+// The running question: number, topics, whether it counts double.
+let playerCurrentRound = { index: 0, total: 1, topics: [], doublePoints: false };
+// The own result per question, for "3 von 4 richtig" and the topics at the end.
+let playerHistory = [];
 // Final standings the player has received but is deliberately NOT showing yet,
 // so the leaderboard can't spoil the host's podium reveal. Held until the host
 // broadcasts `reveal_final` (or replayed already-revealed on reconnect).
@@ -4022,14 +4358,6 @@ let playerAvatarBase = LOBBY_AVATAR_BASE_DEFAULT;
 let playerAvatarAccessory = null; // null = bare base
 let playerAvatar = composeAvatar(playerAvatarBase, playerAvatarAccessory);
 let playerVote = null; // theme id ('arcade' | 'cinematic' | 'modern_minimal' | 'classical' | 'lofi' | 'none') or null
-let playerLobbyTally = {
-    arcade: 0,
-    cinematic: 0,
-    modern_minimal: 0,
-    classical: 0,
-    lofi: 0,
-    none: 0,
-};
 let playerLobbyMusicLocked = false;
 let playerLobbyMusicWinner = null;
 let playerLobbyHostMusic = 'modern_minimal'; // host's currently-playing lobby theme
@@ -4186,6 +4514,65 @@ function clearActiveSession() {
     if (rPlayer) rPlayer.classList.add('hidden');
 }
 
+const HISTORY_KEY = 'quiz_player_history';
+
+/**
+ * The own results of a room, kept for this tab only (a reload must not lose
+ * them; nothing of it is sent).
+ * @param {string} roomId
+ * @param {object[]} rounds
+ */
+function saveHistory(roomId, rounds) {
+    try {
+        sessionStorage.setItem(HISTORY_KEY, JSON.stringify({ roomId, rounds }));
+    } catch {
+        /* private mode */
+    }
+}
+
+/**
+ * @param {string} roomId
+ * @returns {Array<{index: number, topics: string[], state: string}>}
+ */
+function loadHistory(roomId) {
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(HISTORY_KEY) || 'null');
+        if (saved?.roomId === roomId && Array.isArray(saved.rounds)) return saved.rounds;
+    } catch {
+        /* private mode */
+    }
+    return [];
+}
+
+/**
+ * @param {Array<{state: string}>} rounds
+ * @returns {number} how many of them were fully right
+ */
+function fullRounds(rounds) {
+    return rounds.filter((r) => r.state === 'full').length;
+}
+
+/**
+ * @param {Array<{state: string}>} rounds
+ * @returns {number} 0–1, partly right ones count half
+ */
+function successShare(rounds) {
+    const part = rounds.filter((r) => r.state === 'part').length;
+    return (fullRounds(rounds) + part / 2) / rounds.length;
+}
+
+/**
+ * Keep the own result of the round, also over a reload of the page.
+ * @param {string} state - verdict of displayResult
+ */
+function rememberRound(state) {
+    const kept = { correct: 'full', partial: 'part' };
+    const { index, topics } = playerCurrentRound;
+    playerHistory = playerHistory.filter((r) => r.index !== index);
+    playerHistory.push({ index, topics, state: kept[state] ?? 'open' });
+    saveHistory(playerRoomId, playerHistory);
+}
+
 const CONFETTI_AVATAR_VARIANTS = [
     'pop',
     'launch',
@@ -4257,219 +4644,130 @@ function initializePlayerFeatures(reconnectInfo) {
     const playerQuestionTextEl = document.querySelector('#player-question-text');
     const playerQuestionCodeEl = document.querySelector('#player-question-code');
     const playerQuestionCounterEl = document.querySelector('#player-question-counter');
-    const playerDoublePointsBadgeEl = document.querySelector('#player-double-points-badge');
     const playerTimerBar = document.querySelector('#player-timer-bar');
+    const playerTimerSeconds = document.querySelector('#player-timer-seconds');
     const optionsContainer = document.querySelector('#options-container');
-    const playerQuestionHintEl = document.querySelector('#player-question-hint');
     const submitAnswerBtn = document.querySelector('#submit-answer-btn');
     const playerResultView = document.querySelector('#player-result');
     const resultDisplay = document.querySelector('#result-display');
-    const playerScoreEl = document.querySelector('#player-score');
     const waitingForNext = document.querySelector('#waiting-for-next');
     const playerFinalResultView = document.querySelector('#player-final-result');
-    const finalScoreEl = document.querySelector('#final-score');
     const playAgainBtn = document.querySelector('#play-again-btn');
-    const playerLeaderboardContainer = document.querySelector('#player-leaderboard-container');
 
     /**
-     * Renders the radial avatar picker:
-     *   - center: the chosen base (👩/🧑/👨), clickable to swap
-     *   - around: the raw accessory glyphs on a ring; clicking one composes
-     *     `base + ZWJ + accessory` and commits it
-     * The base picker bubble is rendered into a sibling node and toggled.
+     * The player's figure: the jobs in a ring around it, the person below.
      */
     function renderAvatarBuilder() {
-        if (lobbyAvatarBaseEl) {
-            // Center shows the composed result: base alone if no accessory,
-            // or `base + ZWJ + accessory` (e.g. man + rocket = 👨‍🚀).
-            lobbyAvatarBaseEl.textContent = composeAvatar(playerAvatarBase, playerAvatarAccessory);
-            lobbyAvatarBaseEl.dataset.baseId = playerAvatarBase;
-        }
-        if (lobbyAvatarBasePickerEl) {
-            lobbyAvatarBasePickerEl.innerHTML = '';
-            for (const b of LOBBY_AVATAR_BASES) {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'avatar-base-option';
-                btn.dataset.baseId = b.id;
-                btn.textContent = b.emoji;
-                btn.setAttribute('role', 'menuitemradio');
-                btn.setAttribute('aria-checked', String(b.id === playerAvatarBase));
-                btn.setAttribute('aria-label', b.label);
-                btn.title = b.label;
-                if (b.id === playerAvatarBase) btn.classList.add('selected');
-                btn.addEventListener('click', () => {
-                    selectBase(b.id);
-                    closeBasePicker();
-                });
-                lobbyAvatarBasePickerEl.append(btn);
-            }
-        }
-        if (lobbyAvatarAccessoriesEl) {
-            lobbyAvatarAccessoriesEl.innerHTML = '';
-            // 15 accessories evenly distributed at 24° increments, starting at top.
-            const step = 360 / LOBBY_AVATAR_ACCESSORIES.length;
-            const startDeg = -90; // top of the circle
-            for (const [i, acc] of LOBBY_AVATAR_ACCESSORIES.entries()) {
-                const angle = startDeg + i * step;
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'avatar-accessory-tile';
-                btn.dataset.accessoryId = acc.id;
+        const step = 360 / LOBBY_AVATAR_ACCESSORIES.length;
+        lobbyAvatarAccessoriesEl.replaceChildren(
+            ...LOBBY_AVATAR_ACCESSORIES.map((acc, i) => {
+                const btn = avatarOption(acc, 'avatar-accessory-tile');
                 btn.textContent = acc.emoji; // raw glyph, not composed
                 btn.title = acc.label;
-                btn.setAttribute('role', 'radio');
-                btn.setAttribute('aria-checked', String(acc.id === playerAvatarAccessory));
                 btn.setAttribute('aria-label', acc.label);
-                btn.style.setProperty('--angle', `${angle}deg`);
-                if (acc.id === playerAvatarAccessory) btn.classList.add('selected');
+                btn.style.setProperty('--angle', `${i * step - 90}deg`);
                 btn.addEventListener('click', () => selectAccessory(acc.id));
-                lobbyAvatarAccessoriesEl.append(btn);
-            }
-        }
+                return btn;
+            })
+        );
+        lobbyAvatarBasePickerEl.replaceChildren(
+            ...LOBBY_AVATAR_BASES.map((base) => {
+                const btn = avatarOption(base, 'avatar-base-option');
+                const figure = textSpan(base.emoji);
+                figure.setAttribute('aria-hidden', 'true');
+                btn.append(figure, document.createTextNode(base.label));
+                btn.addEventListener('click', () => selectBase(base.id));
+                return btn;
+            })
+        );
         playerLobbyAvatarRendered = true;
+        showAvatar();
     }
 
     /**
-     * @param {string} baseId
+     * @param {{id: string}} option
+     * @param {string} className
+     * @returns {HTMLButtonElement}
+     */
+    function avatarOption(option, className) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = className;
+        btn.dataset.id = option.id;
+        btn.setAttribute('role', 'radio');
+        return btn;
+    }
+
+    /** Draw the composed figure and mark what it is made of. */
+    function showAvatar() {
+        lobbyAvatarBaseEl.textContent = composeAvatar(playerAvatarBase, playerAvatarAccessory);
+        for (const [box, chosen] of [
+            [lobbyAvatarBasePickerEl, playerAvatarBase],
+            [lobbyAvatarAccessoriesEl, playerAvatarAccessory],
+        ]) {
+            for (const btn of box.children) {
+                const selected = btn.dataset.id === chosen;
+                btn.classList.toggle('selected', selected);
+                btn.setAttribute('aria-checked', String(selected));
+            }
+        }
+    }
+
+    /** A new choice: show it with a small hop and tell the class. */
+    function changeAvatar() {
+        commitAvatar();
+        showAvatar();
+        flyInElement(lobbyAvatarBaseEl, 'changed');
+    }
+
+    /**
+     * @param {string} baseId - woman, person or man
      */
     function selectBase(baseId) {
-        if (!LOBBY_AVATAR_BASE_SET.has(baseId)) return;
-        if (baseId === playerAvatarBase) return;
+        if (!LOBBY_AVATAR_BASE_SET.has(baseId) || baseId === playerAvatarBase) return;
         playerAvatarBase = baseId;
-        commitAvatar();
-        // Center shows the composed avatar, so a base swap also rebuilds the
-        // center glyph (e.g. switching man → woman with rocket selected
-        // recomposes 👩‍🚀 instead of leaving the center on a bare 👨).
-        if (lobbyAvatarBaseEl) {
-            lobbyAvatarBaseEl.textContent = composeAvatar(playerAvatarBase, playerAvatarAccessory);
-            lobbyAvatarBaseEl.dataset.baseId = playerAvatarBase;
-        }
-        if (lobbyAvatarBasePickerEl) {
-            for (const el of lobbyAvatarBasePickerEl.querySelectorAll('.avatar-base-option')) {
-                const matches = el.dataset.baseId === baseId;
-                el.classList.toggle('selected', matches);
-                el.setAttribute('aria-checked', String(matches));
-            }
-        }
+        changeAvatar();
     }
 
     /**
-     * @param {string|null} accessoryId
+     * @param {string|null} accessoryId - a job; the same one again takes it off
      */
     function selectAccessory(accessoryId) {
-        // Click the same accessory again to clear it (familiar toggle UX).
         if (accessoryId === playerAvatarAccessory) accessoryId = null;
         if (accessoryId !== null && !LOBBY_AVATAR_ACCESSORY_SET.has(accessoryId)) return;
         playerAvatarAccessory = accessoryId;
-        commitAvatar();
-        if (lobbyAvatarBaseEl) {
-            lobbyAvatarBaseEl.textContent = composeAvatar(playerAvatarBase, playerAvatarAccessory);
-        }
-        if (lobbyAvatarAccessoriesEl) {
-            for (const el of lobbyAvatarAccessoriesEl.querySelectorAll('.avatar-accessory-tile')) {
-                const matches = el.dataset.accessoryId === accessoryId;
-                el.classList.toggle('selected', matches);
-                el.setAttribute('aria-checked', String(matches));
-            }
-        }
+        changeAvatar();
     }
 
     /**
-     * Toggles the base-swap popover that overlaps the center.
-     * @param {boolean} [forceState]
-     */
-    function toggleBasePicker(forceState) {
-        if (!lobbyAvatarBasePickerEl || !lobbyAvatarBaseEl) return;
-        const wantOpen =
-            typeof forceState === 'boolean'
-                ? forceState
-                : lobbyAvatarBasePickerEl.classList.contains('hidden');
-        lobbyAvatarBasePickerEl.classList.toggle('hidden', !wantOpen);
-        lobbyAvatarBaseEl.setAttribute('aria-expanded', String(wantOpen));
-    }
-
-    /**
-     */
-    function closeBasePicker() {
-        toggleBasePicker(false);
-    }
-
-    /**
-     * Rich music-vote poll: each theme is a card with an icon, name,
-     * tagline, animated tally bar, and live count. Cards inherit a per-theme
-     * accent color via the `data-theme` attribute (see CSS). On lock, the
-     * winner card glows; the rest fade into a quiet "decided" state.
+     * The vote on the game music. The counts are on the board; here only the
+     * own vote and a sign on the music that plays in the waiting room.
      */
     function renderMusicVote() {
-        if (!lobbyMusicOptionsEl) return;
-        const total = Object.values(playerLobbyTally).reduce((a, n) => a + (n || 0), 0);
-        lobbyMusicOptionsEl.innerHTML = '';
-        for (const opt of LOBBY_MUSIC_VOTE_OPTIONS) {
-            const count = playerLobbyTally[opt.id] || 0;
-            const share = total > 0 ? Math.round((count / total) * 100) : 0;
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'music-poll-card';
-            btn.dataset.choice = opt.id;
-            btn.dataset.theme = opt.id;
-            btn.setAttribute('aria-pressed', String(opt.id === playerVote));
-            if (opt.id === playerVote) btn.classList.add('selected');
-            const voteDisabled = LOBBY_MUSIC_VOTE_DISABLED.has(opt.id);
-            if (voteDisabled) {
-                btn.disabled = true;
-                btn.classList.add('locked');
-                btn.title = 'Bald verfügbar';
-            }
-            if (playerLobbyMusicLocked) {
-                btn.disabled = true;
-                btn.classList.add('locked');
-                if (opt.id === playerLobbyMusicWinner) btn.classList.add('winner');
-            }
-            // The "now playing" pill marks whichever card matches the host's
-            // current lobby theme — but only when that theme actually plays
-            // (i.e. not 'none', and not after the in-game vote is locked).
-            const isNowPlaying =
-                !playerLobbyMusicLocked &&
-                playerLobbyHostMusic &&
-                playerLobbyHostMusic !== 'none' &&
-                opt.id === playerLobbyHostMusic;
-            const nowBadge = isNowPlaying
-                ? '<span class="music-poll-now" aria-label="Spielt gerade in der Lobby" title="Spielt gerade">🔊</span>'
-                : '';
-            btn.innerHTML = `
-                <div class="music-poll-card-head">
-                    <span class="music-poll-icon" aria-hidden="true">${sanitizeHTML(opt.icon)}</span>
-                    <div class="music-poll-titles">
-                        <span class="music-poll-name">${sanitizeHTML(opt.label)}</span>
-                        <span class="music-poll-tag">${sanitizeHTML(opt.tagline || '')}</span>
-                    </div>
-                    ${nowBadge}
-                    <span class="music-poll-check" aria-hidden="true">✓</span>
-                </div>
-                <div class="music-poll-bar" role="presentation">
-                    <div class="music-poll-bar-fill" style="width: ${share}%"></div>
-                </div>
-                <div class="music-poll-meta">
-                    <span class="music-poll-count">${count} ${count === 1 ? 'Stimme' : 'Stimmen'}</span>
-                    <span class="music-poll-share">${share}%</span>
-                </div>
-            `;
-            btn.addEventListener('click', () => castMusicVote(opt.id));
-            lobbyMusicOptionsEl.append(btn);
-        }
-        if (lobbyMusicStatusEl) {
-            if (playerLobbyMusicLocked) {
-                const winner = LOBBY_MUSIC_VOTE_OPTIONS.find(
-                    (o) => o.id === playerLobbyMusicWinner
-                );
-                lobbyMusicStatusEl.innerHTML = winner
-                    ? `Spielmusik: <strong>${sanitizeHTML(winner.icon)} ${sanitizeHTML(winner.label)}</strong>`
-                    : 'Spielmusik: <strong>Keine Musik</strong>';
-            } else {
-                lobbyMusicStatusEl.textContent = 'Mehrheit entscheidet · Gleichstand → Keine Musik';
-            }
-        }
+        lobbyMusicOptionsEl.replaceChildren(
+            ...LOBBY_MUSIC_VOTE_OPTIONS.map((opt) => {
+                const btn = make('button', 'music-option', opt.label);
+                btn.type = 'button';
+                btn.dataset.choice = opt.id;
+                const chosen = opt.id === playerVote;
+                btn.classList.toggle('selected', chosen);
+                btn.setAttribute('aria-pressed', String(chosen));
+                btn.disabled = playerLobbyMusicLocked || LOBBY_MUSIC_VOTE_DISABLED.has(opt.id);
+                const audible = opt.id !== 'none' && opt.id === playerLobbyHostMusic;
+                if (audible && !playerLobbyMusicLocked) {
+                    btn.append(
+                        globalThis.symbols.icon('sound', 18),
+                        make('span', 'sr-only', '(läuft gerade)')
+                    );
+                }
+                btn.addEventListener('click', () => castMusicVote(opt.id));
+                return btn;
+            })
+        );
+        const winner = LOBBY_MUSIC_VOTE_OPTIONS.find((o) => o.id === playerLobbyMusicWinner);
+        lobbyMusicStatusEl.textContent = playerLobbyMusicLocked
+            ? `Gewählt: ${winner?.label ?? 'Keine Musik'}`
+            : '';
     }
 
     /**
@@ -4487,23 +4785,18 @@ function initializePlayerFeatures(reconnectInfo) {
         renderMusicVote();
     }
 
+    /** Today's topics as one line of text. */
+    function renderCategories() {
+        const topics = Array.isArray(playerLobbyCategories) ? playerLobbyCategories : [];
+        lobbyCategoriesEl.classList.toggle('hidden', topics.length === 0);
+        lobbyCategoriesListEl.textContent = topics.join(', ');
+    }
+
     /**
-     * Renders the topic chips. Hidden entirely when no categories present.
+     * @param {string} [name]
      */
-    function renderCategoryChips() {
-        if (!lobbyCategoriesEl || !lobbyCategoriesListEl) return;
-        lobbyCategoriesListEl.innerHTML = '';
-        if (!playerLobbyCategories || playerLobbyCategories.length === 0) {
-            lobbyCategoriesEl.classList.add('hidden');
-            return;
-        }
-        lobbyCategoriesEl.classList.remove('hidden');
-        for (const cat of playerLobbyCategories) {
-            const chip = document.createElement('span');
-            chip.className = 'topic-chip';
-            chip.textContent = cat;
-            lobbyCategoriesListEl.append(chip);
-        }
+    function greet(name) {
+        lobbyWelcomeTitle.textContent = name ? `Du bist drin, ${name}!` : 'Du bist drin!';
     }
 
     /**
@@ -4513,7 +4806,7 @@ function initializePlayerFeatures(reconnectInfo) {
     function enterLobbyUI() {
         if (!playerLobbyAvatarRendered) renderAvatarBuilder();
         renderMusicVote();
-        renderCategoryChips();
+        renderCategories();
         // Suppress page-level navigation (back arrow, Datenschutz link)
         // while the player is in a room — accidental taps would drop them
         // out with no graceful way back. Cleared in resetPlayerStateAndUI.
@@ -4522,21 +4815,6 @@ function initializePlayerFeatures(reconnectInfo) {
 
     if (!isPlayerInitialized) {
         // logger.log("Setting up player event listeners for the first time.");
-
-        if (lobbyAvatarBaseEl) {
-            lobbyAvatarBaseEl.addEventListener('click', (e) => {
-                e.stopPropagation();
-                toggleBasePicker();
-            });
-        }
-        // Click outside the base picker to dismiss.
-        document.addEventListener('click', (e) => {
-            if (!lobbyAvatarBasePickerEl || lobbyAvatarBasePickerEl.classList.contains('hidden'))
-                return;
-            if (lobbyAvatarBasePickerEl.contains(e.target)) return;
-            if (lobbyAvatarBaseEl && lobbyAvatarBaseEl.contains(e.target)) return;
-            closeBasePicker();
-        });
 
         // Restore previously chosen avatar (if any) so returning players don't redo it.
         try {
@@ -4595,7 +4873,6 @@ function initializePlayerFeatures(reconnectInfo) {
         submitAnswerBtn.addEventListener('click', async () => {
             if (playerHasSubmitted) return;
             if (selectedAnswers.length === 0) {
-                showMessage('Bitte wähle mindestens eine Antwort aus.', 'info');
                 return;
             }
 
@@ -4627,15 +4904,7 @@ function initializePlayerFeatures(reconnectInfo) {
             }
 
             playerHasSubmitted = true;
-            submitAnswerBtn.disabled = true;
-            // Say that it worked — a merely greyed-out button left players
-            // unsure whether their tap had registered.
-            submitAnswerBtn.textContent = '✓ Gesendet';
-            submitAnswerBtn.classList.add('is-sent');
-            submitAnswerBtn.classList.remove('pulse-cta');
-            for (const btn of optionsContainer.querySelectorAll('button')) {
-                btn.disabled = true;
-            }
+            lockAnswers();
 
             if (playerTimerInterval) {
                 clearInterval(playerTimerInterval);
@@ -4709,7 +4978,7 @@ function initializePlayerFeatures(reconnectInfo) {
 
         joinForm.classList.add('hidden');
         waitingRoom.classList.remove('hidden');
-        waitingMessage.textContent = `Verbinde mit Raum ${playerRoomId}...`;
+        waitingMessage.textContent = 'Verbindung wird aufgebaut …';
         enterLobbyUI();
 
         // Join retries while a restarted server waits for the host to restore
@@ -4755,8 +5024,8 @@ function initializePlayerFeatures(reconnectInfo) {
             switch (msg.type) {
                 case 'joined': {
                     playerCurrentId = msg.sessionId;
+                    playerHistory = loadHistory(roomCode);
                     playerScore = msg.score || 0;
-                    playerDisplayName = msg.playerName || pName;
                     roomWaitRetries = 0;
                     // Server has accepted us — safe to reset the reconnect
                     // budget. Doing this here (rather than on TCP open) means
@@ -4775,7 +5044,6 @@ function initializePlayerFeatures(reconnectInfo) {
                         }
                     }
                     if (Array.isArray(msg.categories)) playerLobbyCategories = msg.categories;
-                    if (msg.musicTally) playerLobbyTally = msg.musicTally;
                     playerLobbyMusicLocked = !!msg.musicLocked;
                     playerLobbyMusicWinner = msg.musicWinner || null;
                     if (typeof msg.lobbyMusic === 'string') playerLobbyHostMusic = msg.lobbyMusic;
@@ -4786,22 +5054,16 @@ function initializePlayerFeatures(reconnectInfo) {
                     // and complete the transition.
                     const phase = typeof msg.phase === 'string' ? msg.phase : 'lobby';
                     if (phase === 'lobby') {
-                        const greetName = msg.playerName || pName;
-                        if (lobbyWelcomeTitle) {
-                            lobbyWelcomeTitle.textContent = greetName
-                                ? `Willkommen, ${greetName}!`
-                                : 'Willkommen in der Lobby';
-                        }
-                        waitingMessage.textContent = msg.isReconnect
-                            ? 'Wieder drin — wir warten auf den Host.'
-                            : 'Du bist drin — wir warten auf den Host.';
+                        greet(msg.playerName || pName);
+                        waitingMessage.textContent = 'Bau deine Figur, bis es losgeht.';
                         waitingRoom.classList.remove('in-game');
                         enterLobbyUI();
                     } else if (phase === 'result') {
                         // Between questions: no replay payload, so park them
                         // in a slim "quiz running" view until the next
                         // question arrives.
-                        waitingMessage.textContent = 'Quiz läuft — warte auf die nächste Frage.';
+                        waitingMessage.textContent =
+                            'Das Quiz läuft. Gleich kommt die nächste Frage.';
                         waitingRoom.classList.add('in-game');
                         waitingRoom.classList.remove('hidden');
                         playerQuestionView.classList.add('hidden');
@@ -4813,7 +5075,7 @@ function initializePlayerFeatures(reconnectInfo) {
                         // so the brief flicker (before the replay arrives)
                         // doesn't show the stale "Du bist drin — warten auf
                         // den Host" lobby line.
-                        waitingMessage.textContent = 'Wieder verbunden — Quiz läuft.';
+                        waitingMessage.textContent = 'Du bist wieder dabei.';
                         waitingRoom.classList.add('in-game');
                     }
                     break;
@@ -4829,12 +5091,11 @@ function initializePlayerFeatures(reconnectInfo) {
 
                 case 'categories': {
                     playerLobbyCategories = Array.isArray(msg.categories) ? msg.categories : [];
-                    renderCategoryChips();
+                    renderCategories();
                     break;
                 }
 
                 case 'music_vote_update': {
-                    if (msg.tally) playerLobbyTally = msg.tally;
                     playerLobbyMusicLocked = !!msg.locked;
                     if (msg.winner) playerLobbyMusicWinner = msg.winner;
                     renderMusicVote();
@@ -4845,6 +5106,12 @@ function initializePlayerFeatures(reconnectInfo) {
                     playerCurrentQuestionOptions = msg.options;
                     selectedAnswers = [];
                     playerCurrentQuestionIndex = msg.index;
+                    playerCurrentRound = {
+                        index: msg.index,
+                        total: msg.total,
+                        topics: Array.isArray(msg.categories) ? msg.categories : [],
+                        doublePoints: msg.doublePoints === true,
+                    };
                     // Pass `alreadySubmitted` so the option buttons + submit
                     // button render directly into their final disabled state.
                     // Previously displayQuestion always rendered them enabled,
@@ -4861,9 +5128,6 @@ function initializePlayerFeatures(reconnectInfo) {
                             ? Math.max(0, msg.remaining)
                             : msg.duration;
                     startPlayerTimer(remaining);
-                    if (msg.alreadySubmitted) {
-                        showMessage('Antwort wurde bereits gesendet.', 'info');
-                    }
                     break;
                 }
 
@@ -4891,17 +5155,16 @@ function initializePlayerFeatures(reconnectInfo) {
                     playerScore = msg.playerScore || playerScore;
                     const gainedPoints = playerScore - oldScore;
                     displayResult(msg, selectedAnswers, playerScore, gainedPoints);
-                    waitingForNext.textContent = msg.isFinal
-                        ? 'Warten auf Endergebnisse...'
-                        : 'Warten auf nächste Frage...';
-                    if (msg.isFinal) displayFinalResult(msg);
+                    // The last result stays, too, until the podium is out.
+                    if (msg.isFinal) pendingFinalResultData = msg;
                     break;
                 }
 
                 case 'reveal_final': {
-                    // Host pressed "Endergebnisse anzeigen" — unveil the ranking
-                    // now, in sync with the podium on the big screen.
-                    revealFinalLeaderboard();
+                    // The podium is out: now the own place, in sync with it.
+                    if (pendingFinalResultData) {
+                        displayFinalResult({ ...pendingFinalResultData, revealed: true });
+                    }
                     break;
                 }
 
@@ -4915,10 +5178,9 @@ function initializePlayerFeatures(reconnectInfo) {
                 case 'name_changed': {
                     if (typeof msg.name !== 'string' || !msg.name) break;
                     pName = msg.name;
-                    playerDisplayName = pName;
                     savePlayerSession(roomCode, playerCurrentId, pName);
                     saveActiveSession('player', roomCode, playerCurrentId, pName);
-                    if (lobbyWelcomeTitle) lobbyWelcomeTitle.textContent = `Willkommen, ${pName}!`;
+                    greet(pName);
                     showMessage(`Die Lehrkraft hat deinen Namen geändert: ${pName}`, 'info');
                     break;
                 }
@@ -5077,6 +5339,7 @@ function initializePlayerFeatures(reconnectInfo) {
      */
     function startPlayerTimer(durationSeconds) {
         playerTimerBar.style.width = '100%';
+        playerTimerSeconds.textContent = String(Math.ceil(durationSeconds));
         if (playerTimerInterval) clearInterval(playerTimerInterval);
         submitAnswerBtn.classList.remove('pulse-cta');
 
@@ -5087,6 +5350,7 @@ function initializePlayerFeatures(reconnectInfo) {
             const elapsed = Date.now() - timerStartTime;
             const remaining = Math.max(0, totalDurationMs - elapsed);
             playerTimerBar.style.width = `${(remaining / totalDurationMs) * 100}%`;
+            playerTimerSeconds.textContent = String(Math.ceil(remaining / 1000));
 
             if (!playerHasSubmitted && remaining > 0 && remaining <= 3000) {
                 submitAnswerBtn.classList.add('pulse-cta');
@@ -5126,13 +5390,8 @@ function initializePlayerFeatures(reconnectInfo) {
                             'error'
                         );
                     }
-                    submitAnswerBtn.disabled = true;
                 }
-                submitAnswerBtn.classList.add('hidden');
-                submitAnswerBtn.classList.remove('pulse-cta');
-                for (const btn of optionsContainer.querySelectorAll('button')) {
-                    btn.disabled = true;
-                }
+                lockAnswers('Die Zeit ist um');
             }
         }, 100); // Update every 100ms
     }
@@ -5157,96 +5416,122 @@ function initializePlayerFeatures(reconnectInfo) {
         flyInElement(playerQuestionView);
 
         playerQuestionTextEl.textContent = qData.question;
+        playerQuestionTextEl.classList.toggle('long', qData.question.length > 110);
         renderQuestionCode(playerQuestionCodeEl, qData.code, qData.codeLanguage);
         playerQuestionCounterEl.textContent = `Frage ${qData.index + 1} von ${qData.total}`;
-        setDoublePointsBadge(playerDoublePointsBadgeEl, Boolean(qData.doublePoints));
 
-        optionsContainer.innerHTML = '';
         selectedAnswers = []; // Ensure selectedAnswers is reset for a new question
-        playerCurrentMatching = matchingLayoutOf(qData);
-        playerQuestionHintEl.textContent = playerCurrentMatching
-            ? matchingHint(playerCurrentMatching)
-            : 'Mehrere Antworten möglich.';
+        playerHasSubmitted = false;
+        playerWasAutoSubmitted = false;
         matchSelection = null;
-        if (playerCurrentMatching) renderMatchingBoard();
+        playerCurrentMatching = matchingLayoutOf(qData);
+        optionsContainer.classList.toggle(
+            'options-dense',
+            !playerCurrentMatching && qData.options.length > 5
+        );
+        optionsContainer.classList.remove('is-locked', 'long-left', 'long-right');
+        playerQuestionView.querySelector('.phone-timer').style.visibility = '';
+        submitAnswerBtn.classList.remove('pulse-cta');
 
         // qData.options are already shuffled from the host
-        for (const [index, option] of playerCurrentMatching ? [] : qData.options.entries()) {
-            const btn = document.createElement('button');
-            btn.className = 'option-btn';
-            const letter = document.createElement('span');
-            letter.className = 'option-letter';
-            letter.setAttribute('aria-hidden', 'true');
-            letter.textContent = optionLetter(index);
-            const text = document.createElement('span');
-            text.className = 'option-btn-text';
-            text.textContent = option;
-            btn.append(letter, text);
-            btn.setAttribute('aria-pressed', 'false');
-            btn.dataset.index = index;
+        if (playerCurrentMatching) renderMatchingBoard();
+        else
+            optionsContainer.replaceChildren(
+                ...qData.options.map((option, i) => optionButton(option, i))
+            );
+        updateSubmitButton();
 
-            btn.addEventListener('click', () => {
-                const optIdx = Number.parseInt(btn.dataset.index);
-                const pos = selectedAnswers.indexOf(optIdx);
-
-                if (pos === -1) {
-                    selectedAnswers.push(optIdx);
-                    btn.classList.add('selected');
-                } else {
-                    selectedAnswers.splice(pos, 1);
-                    btn.classList.remove('selected');
-                }
-                btn.setAttribute('aria-pressed', String(pos === -1));
-
-                submitAnswerBtn.disabled = selectedAnswers.length === 0;
-            });
-
-            optionsContainer.append(btn);
-        }
-
-        // Keep submit button visible-but-disabled while a question is active so
-        // it doesn't materialize under the player's finger when they tap the
-        // bottom-most option (which previously caused a ghost-click auto-submit).
-        // On a mid-question reconnect the server sets `alreadySubmitted` so we
-        // render the locked state in one paint instead of enable→disable.
-        const alreadySubmitted = !!qData.alreadySubmitted;
-        submitAnswerBtn.classList.toggle('hidden', alreadySubmitted);
-        submitAnswerBtn.classList.remove('pulse-cta', 'is-sent');
-        submitAnswerBtn.textContent = 'Antwort absenden';
-        submitAnswerBtn.disabled = true;
-        playerHasSubmitted = alreadySubmitted;
-        playerWasAutoSubmitted = false;
-        for (const btn of optionsContainer.querySelectorAll('button')) {
-            btn.disabled = alreadySubmitted;
-            btn.classList.remove('correct-answer', 'incorrect-answer', 'selected'); // Clean up previous result styles
+        // After a reconnect in the middle of a question the answer may already
+        // be in: lock in the same paint instead of enable→disable.
+        if (qData.alreadySubmitted) {
+            playerHasSubmitted = true;
+            lockAnswers();
         }
     }
 
-    /** Tile the player tapped first in a matching round: {side, index} or null. */
+    /**
+     * One answer to tap. Any number may be right, so each has its own tick.
+     * @param {string} option
+     * @param {number} index
+     * @returns {HTMLButtonElement}
+     */
+    function optionButton(option, index) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'option-btn';
+        const letter = letterBadge(index);
+        letter.setAttribute('aria-hidden', 'true');
+        const tick = make('span', 'option-tick');
+        tick.append(globalThis.symbols.icon('check', 20, 4));
+        btn.append(letter, make('span', 'option-text', option), tick);
+        btn.setAttribute('aria-pressed', 'false');
+        btn.addEventListener('click', () => {
+            const pos = selectedAnswers.indexOf(index);
+            if (pos === -1) selectedAnswers.push(index);
+            else selectedAnswers.splice(pos, 1);
+            btn.classList.toggle('selected', pos === -1);
+            btn.setAttribute('aria-pressed', String(pos === -1));
+            updateSubmitButton();
+        });
+        return btn;
+    }
+
+    /**
+     * The button says what to do until there is something to send. It is
+     * always there: appearing under the finger that taps the last answer
+     * would send by accident.
+     */
+    function updateSubmitButton() {
+        const empty = selectedAnswers.length === 0;
+        const hint = playerCurrentMatching
+            ? 'Erst links, dann rechts antippen'
+            : 'Eine oder mehrere antippen';
+        submitAnswerBtn.textContent = empty ? hint : 'Absenden';
+        submitAnswerBtn.disabled = empty;
+    }
+
+    /**
+     * Nothing more to change: the answer is sent or the time is over.
+     * @param {string} [text] - without it: the answer has been sent
+     */
+    function lockAnswers(text) {
+        for (const btn of optionsContainer.querySelectorAll('button')) btn.disabled = true;
+        optionsContainer.classList.add('is-locked');
+        submitAnswerBtn.disabled = true;
+        submitAnswerBtn.classList.remove('pulse-cta');
+        playerQuestionView.querySelector('.phone-timer').style.visibility = 'hidden';
+        if (text && !playerHasSubmitted) {
+            submitAnswerBtn.textContent = text;
+            return;
+        }
+        // Say that it worked: a merely greyed-out button left players unsure
+        // whether their tap had registered.
+        submitAnswerBtn.replaceChildren(globalThis.symbols.icon('check', 22, 3), 'Gesendet');
+    }
+
     let matchSelection = null;
 
     /**
-     * The matching board: the pairs made so far (tap ✕ to undo one), then the
-     * two columns to pair from. Tap a term and then its assignment, or the
-     * other way round. A column whose tiles take one partner each loses a
-     * tile once it is paired. The answer is the flat pair list.
+     * The matching board: the pairs made so far as joined tiles, below them
+     * what is still loose. Pairs stay in `selectedAnswers` as index pairs.
      */
     function renderMatchingBoard() {
         const layout = playerCurrentMatching;
         const options = playerCurrentQuestionOptions;
-        const locked = playerHasSubmitted;
         const pairs = [];
         for (let i = 0; i + 1 < selectedAnswers.length; i += 2) {
             pairs.push([selectedAnswers[i], selectedAnswers[i + 1]]);
         }
-        optionsContainer.innerHTML = '';
+        setMatchingColumns(
+            optionsContainer,
+            options.slice(0, layout.left),
+            options.slice(layout.left)
+        );
+        optionsContainer.replaceChildren();
 
         if (pairs.length > 0) {
-            const list = document.createElement('ul');
-            list.className = 'match-pairs';
-            for (const [i, [l, r]] of pairs.entries()) {
-                list.append(matchPairRow(i, options[l], options[r], locked));
-            }
+            const list = make('ul', 'match-pairs');
+            list.append(...pairs.map(([l, r], i) => matchPairRow(i, options[l], options[r])));
             optionsContainer.append(list);
         }
 
@@ -5262,42 +5547,34 @@ function initializePlayerFeatures(reconnectInfo) {
         }
         // The columns stay while another pair can still be made.
         if (freeLeft.length > 0 && freeRight.length > 0 && pairs.length < MAX_LIVE_MATCHING_PAIRS) {
-            const cols = document.createElement('div');
-            cols.className = 'match-cols';
+            const cols = make('div', 'match-cols');
             cols.append(
-                matchColumn('Begriffe', 'left', freeLeft, locked),
-                matchColumn('Zuordnungen', 'right', freeRight, locked)
+                matchColumn('Begriff', 'left', freeLeft),
+                matchColumn('Passt zu', 'right', freeRight)
             );
             optionsContainer.append(cols);
         }
 
-        const progress = document.createElement('p');
-        progress.className = 'match-progress';
-        progress.textContent = `${pairs.length} von ${layout.pairs} Zuordnungen`;
-        optionsContainer.append(progress);
-        submitAnswerBtn.disabled = locked || pairs.length === 0;
+        const count = `${pairs.length} von ${layout.pairs} Paaren`;
+        const note = matchingReuseNote(layout);
+        optionsContainer.append(make('p', 'match-progress', note ? `${count}. ${note}` : count));
+        updateSubmitButton();
     }
 
     /**
-     * One made pair, with ✕ to take it back.
-     * @param {number} i - position of the pair in the answer
+     * Two joined tiles; the knot between them parts them again.
+     * @param {number} i - position of the pair
      * @param {string} term
      * @param {string} assignment
-     * @param {boolean} locked
      * @returns {HTMLLIElement}
      */
-    function matchPairRow(i, term, assignment, locked) {
-        const li = document.createElement('li');
-        li.className = 'match-pair';
-        const text = document.createElement('span');
-        text.className = 'match-pair-text';
-        text.textContent = `${term} → ${assignment}`;
-        const unlink = document.createElement('button');
+    function matchPairRow(i, term, assignment) {
+        const unlink = make('button', 'match-unlink');
         unlink.type = 'button';
-        unlink.className = 'match-unlink';
-        unlink.textContent = '✕';
-        unlink.disabled = locked;
-        unlink.setAttribute('aria-label', `Zuordnung lösen: ${term} → ${assignment}`);
+        unlink.setAttribute('aria-label', `Paar lösen: ${term} und ${assignment}`);
+        const knot = document.createElement('span');
+        knot.append(globalThis.symbols.icon('cross', 14, 3));
+        unlink.append(knot);
         unlink.addEventListener('click', () => {
             if (playerHasSubmitted) return;
             selectedAnswers.splice(i * 2, 2);
@@ -5306,36 +5583,29 @@ function initializePlayerFeatures(reconnectInfo) {
                 preventScroll: true,
             });
         });
-        li.append(text, unlink);
+        const li = make('li', 'match-pair');
+        li.append(make('span', 'match-tile', term), unlink, make('span', 'match-tile', assignment));
         return li;
     }
 
     /**
-     * One column of the matching board.
+     * One column of loose tiles.
      * @param {string} title
      * @param {'left'|'right'} side
-     * @param {number[]} indices - option indices still to pair
-     * @param {boolean} locked
-     * @returns {HTMLElement}
+     * @param {number[]} indices - options still free on this side
+     * @returns {HTMLDivElement}
      */
-    function matchColumn(title, side, indices, locked) {
-        const col = document.createElement('div');
-        col.className = 'match-col';
-        const heading = document.createElement('p');
-        heading.className = 'match-col-title';
-        heading.textContent = title;
-        col.append(heading);
+    function matchColumn(title, side, indices) {
+        const col = make('div', 'match-col');
+        col.append(make('p', 'match-col-title', title));
         for (const index of indices) {
-            const btn = document.createElement('button');
+            const btn = make('button', 'match-item', playerCurrentQuestionOptions[index]);
             btn.type = 'button';
-            btn.className = 'match-item';
             btn.dataset.side = side;
             btn.dataset.index = String(index);
             const selected = matchSelection?.side === side && matchSelection.index === index;
             btn.classList.toggle('selected', selected);
             btn.setAttribute('aria-pressed', String(selected));
-            btn.textContent = playerCurrentQuestionOptions[index];
-            btn.disabled = locked;
             btn.addEventListener('click', () => pickMatchItem(side, index));
             col.append(btn);
         }
@@ -5372,251 +5642,231 @@ function initializePlayerFeatures(reconnectInfo) {
     }
 
     /**
-     * Displays the result of the just-answered question for the player.
-     * @param {object} rData - The result data received from the host.
-     * @param {Array<number>} playerAnswer - The player's actual answer for this question.
-     * @param {number} currentScore - The player's current score (total).
-     * @param {number} gainedPoints - Points gained in this round.
-     * @param {number} oldScore - The previous score.
+     * The own result after a question, while the board shows the solution.
+     * @param {object} rData - { correct, isFinal, place, ... }
+     * @param {number[]} playerAnswer
+     * @param {number} currentScore
+     * @param {number} gainedPoints
      */
     function displayResult(rData, playerAnswer, currentScore, gainedPoints = 0) {
+        waitingRoom.classList.add('hidden');
         playerQuestionView.classList.add('hidden');
         playerResultView.classList.remove('hidden');
         flyInElement(playerResultView);
+        globalThis.scrollTo?.(0, 0);
 
         // A matching round compares pairs ("term:assignment"), multiple
         // choice compares option indices; the verdicts are the same.
-        const matching = playerCurrentMatching;
-        const playerAnsSet = matching ? pairKeys(playerAnswer) : new Set(playerAnswer || []);
-        const correctSet = matching ? pairKeys(rData.correct) : new Set(rData.correct);
-        const options = playerCurrentQuestionOptions;
+        const matching = Boolean(playerCurrentMatching);
+        const chosen = matching ? pairKeys(playerAnswer) : new Set(playerAnswer || []);
+        const right = matching ? pairKeys(rData.correct) : new Set(rData.correct);
+        const found = [...chosen].filter((item) => right.has(item)).length;
+        const state = verdictOf(found, right.size, chosen.size);
 
-        // Classify the answer: full / partial / wrong / no-answer.
-        const correctHits = [...playerAnsSet].filter((item) => correctSet.has(item)).length;
-        const wrongPicks = playerAnsSet.size - correctHits;
-        const missedCorrect = correctSet.size - correctHits;
-        const noAnswer = !playerAnswer || playerAnswer.length === 0;
-        // Fully correct = every correct option picked AND no wrong ones.
-        const fullyCorrect = !noAnswer && correctHits === correctSet.size && wrongPicks === 0;
-        // "Partial" covers two distinct shapes — missed some correct ones,
-        // and/or picked too many. Both deserve the partial badge so the
-        // player doesn't read "3/3 correct hits" as a perfect round when
-        // they also ticked a handful of wrong options.
-        const partialCorrect = !noAnswer && !fullyCorrect && correctHits > 0;
-        // Pure-wrong: only wrong picks, no correct ones at all.
-        const allWrong = !noAnswer && correctHits === 0;
-
-        let state;
-        let icon;
-        let label;
-        if (noAnswer) {
-            state = 'none';
-            icon = '—';
-            label = 'Nicht beantwortet';
-        } else if (fullyCorrect) {
-            state = 'correct';
-            icon = '✓';
-            label = 'Richtig!';
-        } else if (partialCorrect) {
-            state = 'partial';
-            icon = `${correctHits}/${correctSet.size}`;
-            // Differentiate the two partial shapes so "3/3" + extra wrongs
-            // doesn't read identically to "missed one of three".
-            if (correctHits === correctSet.size) {
-                label = matching ? 'Zu viele Zuordnungen' : 'Zu viele markiert';
-            } else if (wrongPicks === 0) {
-                label = 'Teilweise erkannt';
-            } else {
-                label = 'Teilweise richtig';
-            }
-        } else {
-            state = 'incorrect';
-            icon = '✗';
-            label = 'Falsch';
-        }
-
-        const statusEl = document.querySelector('#result-status');
-        const iconEl = document.querySelector('#result-icon');
-        const labelEl = document.querySelector('#result-label');
-        if (statusEl) statusEl.dataset.state = state;
-        if (iconEl) iconEl.textContent = icon;
-        if (labelEl) labelEl.textContent = label;
-
-        // Big animated points-gained pop. Restart the animation by toggling
-        // the class — assigning the same className wouldn't replay it.
-        const pointsEl = document.querySelector('#result-points-pop');
-        if (pointsEl) {
-            if (gainedPoints > 0) {
-                pointsEl.textContent = `+${Math.round(gainedPoints)}`;
-                pointsEl.classList.remove('hidden', 'animate-pop');
-                // Force reflow so the animation can replay on repeat rounds —
-                // toggling the class within the same frame wouldn't restart it.
-                pointsEl.getBoundingClientRect();
-                pointsEl.classList.add('animate-pop');
-            } else {
-                pointsEl.classList.add('hidden');
-                pointsEl.classList.remove('animate-pop');
-                pointsEl.textContent = '';
-            }
-        }
+        document.querySelector('#result-position').textContent =
+            `Frage ${playerCurrentRound.index + 1} von ${playerCurrentRound.total}`;
+        document.querySelector('#result-status').dataset.state = state;
+        document.querySelector('#result-label').textContent = VERDICTS[state];
+        const marks = { correct: [3, 76, 'check'], partial: [1, 56] };
+        document
+            .querySelector('#result-icon')
+            .replaceChildren(
+                ...(marks[state] ? [globalThis.symbols.levelMark(...marks[state])] : [])
+            );
+        showPoints(gainedPoints);
 
         // One thing at a time: the result slides in, the points pop (CSS delay),
         // then — once they have landed — the celebration.
         clearTimeout(resultCelebrationTimer);
-        if (fullyCorrect) {
+        if (state === 'correct') {
             const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
             resultCelebrationTimer = setTimeout(() => triggerConfetti(), reduce ? 0 : 950);
         }
 
-        playerScoreEl.textContent = Math.round(currentScore);
+        const line = verdictLine(state, {
+            found,
+            wrong: chosen.size - found,
+            rights: right.size,
+            matching,
+        });
+        resultDisplay.replaceChildren(...(line ? [make('p', '', line)] : []));
+        if (gainedPoints > 0 && playerCurrentRound.doublePoints) {
+            resultDisplay.prepend(make('p', '', 'Doppelte Punkte'));
+        }
+        if (state !== 'correct') {
+            resultDisplay.append(
+                matching ? pairRows(rData.correct, chosen) : optionRows(right, chosen)
+            );
+        }
+        if (playerWasAutoSubmitted) {
+            resultDisplay.append(
+                make('p', 'auto-submit-note', 'Bei Zeitablauf gesendet, ohne Bonus für Tempo.')
+            );
+        }
 
-        // Reveal the correct answer(s) as chips. We deliberately don't cite
-        // the specific wrong options the player ticked (no shaming, and the
-        // question text is already gone). We do surface *counts* though —
-        // a tick-all strategy that hits "3/3" looks identical to actually
-        // getting it right unless we say "+ also picked 3 wrong".
-        let correctHtml = `<div class="result-correct-label">${matching ? 'Richtige Zuordnung(en)' : 'Richtige Antwort(en)'}</div>`;
-        correctHtml += '<div class="result-correct-items">';
-        if (matching) {
-            for (let i = 0; i + 1 < rData.correct.length; i += 2) {
-                const [l, r] = [rData.correct[i], rData.correct[i + 1]];
-                const cls = playerAnsSet.has(`${l}:${r}`)
-                    ? 'correct-answer-chip player-selected'
-                    : 'correct-answer-chip';
-                const pairText = sanitizeHTML(options[l] + ' → ' + options[r]);
-                correctHtml += `<span class="${cls}">${pairText}</span>`;
-            }
-        }
-        for (const [index, option] of matching ? [] : options.entries()) {
-            if (!correctSet.has(index)) continue;
-            const cls = playerAnsSet.has(index)
-                ? 'correct-answer-chip player-selected'
-                : 'correct-answer-chip';
-            // Same letter as on the host's screen and the answer buttons.
-            correctHtml += `<span class="${cls}"><span class="option-letter">${optionLetter(index)}</span>${sanitizeHTML(option)}</span>`;
-        }
-        correctHtml += '</div>';
-
-        const tallyParts = [];
-        // Skip "verfehlt" for the pure-wrong case — saying "0 hits, 3
-        // verfehlt" on top of the red ✗ is redundant. Only useful when the
-        // player got *some* right and missed others.
-        if (missedCorrect > 0 && !allWrong) tallyParts.push(missedText(missedCorrect, matching));
-        if (wrongPicks > 0) tallyParts.push(wrongText(wrongPicks, matching));
-        if (tallyParts.length > 0) {
-            correctHtml += `<p class="result-pick-tally">${sanitizeHTML(tallyParts.join(' · '))}</p>`;
-        }
-        if (playerWasAutoSubmitted && !noAnswer) {
-            correctHtml +=
-                '<p class="auto-submit-note">Automatisch bei Zeitablauf gesendet – kein Geschwindigkeitsbonus.</p>';
-        }
-        resultDisplay.innerHTML = correctHtml;
+        rememberRound(state);
+        fillResultBoxes(rData, state, currentScore);
+        waitingForNext.textContent = rData.isFinal
+            ? 'Gleich kommt die Siegerehrung an der Tafel.'
+            : 'Gleich geht es an der Tafel weiter.';
     }
 
     /**
-     * Displays the final results for the player. The own score shows right
-     * away, but the full ranking is withheld so a glance at the phone can't
-     * spoil the host's podium reveal. The leaderboard is only rendered once the
-     * host broadcasts `reveal_final` — or immediately if `frData.revealed` is
-     * set (a reconnect that lands after the host already revealed).
-     * @param {object} frData - The final results data received from the host.
+     * The points of the round, popping in; nothing when there were none.
+     * @param {number} gained
+     */
+    function showPoints(gained) {
+        const el = document.querySelector('#result-points-pop');
+        el.classList.toggle('hidden', gained <= 0);
+        el.classList.remove('animate-pop');
+        el.textContent = gained > 0 ? `+${formatPoints(gained)}` : '';
+        if (gained <= 0) return;
+        // Force reflow so the animation can replay on repeat rounds — toggling
+        // the class within the same frame wouldn't restart it.
+        el.getBoundingClientRect();
+        el.classList.add('animate-pop');
+    }
+
+    /**
+     * Below the verdict: places gained, how the quiz goes so far, and after a
+     * wrong answer a reason to go on.
+     * @param {object} rData
+     * @param {string} state
+     * @param {number} currentScore
+     */
+    function fillResultBoxes(rData, state, currentScore) {
+        const up = rData.place?.up || 0;
+        const moved = document.querySelector('#result-moved');
+        // The final place stays a secret until the podium.
+        moved.classList.toggle('hidden', up === 0 || rData.isFinal || state === 'incorrect');
+        moved.replaceChildren(
+            make('strong', '', `${up} ${up === 1 ? 'Platz' : 'Plätze'} nach vorn`)
+        );
+
+        const full = fullRounds(playerHistory);
+        const part = playerHistory.filter((r) => r.state === 'part').length;
+        let streak = 0;
+        while (playerHistory.at(-1 - streak)?.state === 'full') streak++;
+        const details = [pointsText(currentScore)];
+        if (part > 0) details.push(`${part} zum Teil richtig`);
+        else if (streak > 1) details.push(`${streak} in Folge`);
+        const text = document.createElement('div');
+        text.append(
+            make('strong', '', `${full} von ${playerHistory.length} richtig`),
+            make('p', '', details.join(', '))
+        );
+        // "0 von 3 richtig" helps nobody: the box comes with the first success.
+        const tally = document.querySelector('#result-tally');
+        tally.classList.toggle('hidden', full + part === 0);
+        tally.replaceChildren(tallyBars(playerHistory.slice(-8)), text);
+
+        const left = playerCurrentRound.total - playerCurrentRound.index - 1;
+        document
+            .querySelector('#result-hope')
+            .classList.toggle('hidden', left < 1 || state === 'correct' || state === 'partial');
+    }
+
+    /**
+     * One small bar per question; decorative, the text beside it counts.
+     * @param {Array<{state: string}>} rounds
+     * @returns {HTMLElement}
+     */
+    function tallyBars(rounds) {
+        const bars = make('span', 'tally');
+        bars.setAttribute('aria-hidden', 'true');
+        for (const round of rounds) {
+            const bar = document.createElement('i');
+            bar.dataset.state = round.state;
+            bars.append(bar);
+        }
+        return bars;
+    }
+
+    /**
+     * The end of the quiz on the phone: the own place only (the board shows
+     * the five in front), what went well, and the class goal.
+     * @param {object} frData - final 'result' message; `revealed` once the
+     *   podium is out
      */
     function displayFinalResult(frData) {
-        // logger.log("Displaying final results for player:", frData); // Debug log
-        playerQuestionView.classList.add('hidden');
-        playerResultView.classList.add('hidden');
-        waitingRoom.classList.add('hidden');
-        playerFinalResultView.classList.remove('hidden'); // Ensure this view is shown
+        for (const view of [playerQuestionView, playerResultView, waitingRoom]) {
+            view.classList.add('hidden');
+        }
+        playerFinalResultView.classList.remove('hidden');
         flyInElement(playerFinalResultView);
-
-        finalScoreEl.textContent = Math.round(playerScore); // Use the global playerScore for final display
-
+        globalThis.scrollTo?.(0, 0);
         pendingFinalResultData = frData;
-        if (frData.revealed) {
-            renderFinalLeaderboard(frData);
-        } else {
-            // Suspense placeholder until the host triggers the podium.
-            playerLeaderboardContainer.innerHTML =
-                '<p class="leaderboard-suspense">🥁 Die Siegerehrung wird gleich enthüllt …</p>';
-        }
-    }
 
-    /**
-     * Reveals the withheld final ranking on the player's screen. Triggered by
-     * the host's `reveal_final` broadcast, in sync with the podium reveal on
-     * the big screen. No-op if no final data is pending.
-     */
-    function revealFinalLeaderboard() {
-        if (!pendingFinalResultData) return;
-        renderFinalLeaderboard(pendingFinalResultData);
-    }
-
-    /**
-     * Builds the final leaderboard DOM into the player's container.
-     * @param {object} frData - The final results data received from the host.
-     */
-    function renderFinalLeaderboard(frData) {
-        playerLeaderboardContainer.innerHTML = '';
-        const list = Array.isArray(frData.leaderboard) ? frData.leaderboard : null;
-        if (!list) {
-            playerLeaderboardContainer.innerHTML = '<p>Keine Ranglistendaten verfügbar.</p>';
+        document.querySelector('#final-avatar').textContent = playerAvatar;
+        const headline = document.querySelector('#final-headline');
+        const line = document.querySelector('#final-line');
+        headline.classList.toggle('calm', !frData.revealed);
+        playAgainBtn.classList.toggle('hidden', !frData.revealed);
+        if (!frData.revealed) {
+            headline.textContent = 'Gleich kommt die Siegerehrung';
+            line.textContent = 'Schau zur Tafel.';
             return;
         }
 
-        const heading = document.createElement('h4');
-        heading.textContent = 'Endgültige Rangliste:';
-        playerLeaderboardContainer.append(heading);
-        if (list.length === 0) {
-            const empty = document.createElement('p');
-            empty.textContent = 'Keine Spieler in der Rangliste.';
-            playerLeaderboardContainer.append(empty);
-            return;
-        }
+        const full = fullRounds(playerHistory);
+        const right = full > 0 ? `${full} von ${playerHistory.length} richtig` : '';
+        const rank = frData.place?.rank;
+        const place = rank ? `Platz ${rank}` : '';
+        // The better news is the headline: the place in front, the own answers
+        // further back. With few right answers neither is good news, and the
+        // place is left out.
+        let parts = [right, place];
+        if (rank <= 10) parts = [place, right];
+        else if (full < playerHistory.length / 3) parts = ['Geschafft!', right];
+        const [lead, ...details] = parts.filter(Boolean);
+        headline.textContent = lead || 'Geschafft!';
+        if (playerScore >= 1) details.push(pointsText(playerScore));
+        line.textContent = details.join(', ') || 'Danke fürs Mitspielen!';
+        fillOwnTopics();
+        fillOwnTeam(frData.team);
+    }
 
-        // In a class of 30 the own row is far down the list: say the place
-        // up front and mark the row. The ranking carries names and scores
-        // only, so the own row is the one with this name and score.
-        const ownIdx = list.findIndex(
-            (p) => p.name === playerDisplayName && Math.round(p.score) === Math.round(playerScore)
-        );
-        // Equal points, equal place — as on the host's podium.
-        const ranks = competitionRanks(list.map((p) => p.score));
-        if (ownIdx !== -1) {
-            const shared = ranks.filter((r) => r === ranks[ownIdx]).length > 1;
-            const own = document.createElement('p');
-            own.className = 'final-own-rank';
-            own.textContent = `Du bist auf Platz ${ranks[ownIdx]} von ${list.length}${shared ? ' (punktgleich)' : ''}.`;
-            playerLeaderboardContainer.append(own);
-        }
-
-        // Same rows as the host's scoreboard, numbered once (the <ol> marker
-        // used to add a second "1." in front of the text's own number).
-        const ol = document.createElement('ol');
-        ol.className = 'final-ranking';
-        for (const [idx, p] of list.entries()) {
-            const li = document.createElement('li');
-            li.className = 'leaderboard-item';
-            if (ranks[idx] <= 3) li.classList.add(`rank-${ranks[idx]}`);
-            const row = document.createElement('span');
-            row.className = 'player-row';
-            const rank = document.createElement('span');
-            rank.className = 'player-rank';
-            rank.textContent = `${ranks[idx]}.`;
-            const name = document.createElement('span');
-            name.className = 'player-name';
-            name.textContent = idx === ownIdx ? `${p.name} (du)` : p.name;
-            row.append(rank, name);
-            const score = document.createElement('span');
-            score.className = 'player-score';
-            score.textContent = `${Math.round(p.score)} Punkte`;
-            li.append(row, score);
-            if (idx === ownIdx) {
-                li.classList.add('is-me');
-                li.setAttribute('aria-current', 'true');
+    /** The own answers per topic, what went best first. */
+    function fillOwnTopics() {
+        const topics = new Map();
+        for (const round of playerHistory) {
+            for (const topic of round.topics) {
+                topics.set(topic, [...(topics.get(topic) ?? []), round]);
             }
-            ol.append(li);
         }
-        playerLeaderboardContainer.append(ol);
+        const rows = [...topics]
+            .toSorted((a, b) => successShare(b[1]) - successShare(a[1]))
+            .map(([topic, rounds]) => {
+                const full = fullRounds(rounds);
+                const count = `${full} von ${rounds.length}`;
+                const li = document.createElement('li');
+                li.append(textSpan(topic));
+                if (rounds.length > 8) li.append(textSpan(count));
+                else li.append(tallyBars(rounds), make('span', 'sr-only', `${count} richtig`));
+                return li;
+            });
+        document.querySelector('#final-topics').classList.toggle('hidden', rows.length === 0);
+        document.querySelector('#final-topics-list').replaceChildren(...rows);
+    }
+
+    /**
+     * What the class did together.
+     * @param {{percent: number, goal: number|null}} [team]
+     */
+    function fillOwnTeam(team) {
+        const el = document.querySelector('#final-team');
+        el.classList.toggle('hidden', !team);
+        if (!team) return;
+        const reached = team.goal !== null && team.percent >= team.goal;
+        el.classList.toggle('reached', reached);
+        if (reached) {
+            el.replaceChildren(
+                globalThis.symbols.levelMark(3, 30, 'check'),
+                textSpan('Klassenziel geschafft!')
+            );
+        } else {
+            el.replaceChildren(textSpan(`Gemeinsam ${team.percent} % richtig`));
+        }
     }
 
     /**
@@ -5632,7 +5882,7 @@ function initializePlayerFeatures(reconnectInfo) {
         playerConnectFn = null;
 
         playerScore = 0;
-        playerDisplayName = null;
+        playerHistory = [];
         selectedAnswers = [];
         pendingFinalResultData = null;
         playerCurrentQuestionOptions = [];
@@ -5652,8 +5902,5 @@ function initializePlayerFeatures(reconnectInfo) {
         playerFinalResultView.classList.add('hidden');
         optionsContainer.innerHTML = '';
         resultDisplay.innerHTML = '';
-        playerLeaderboardContainer.innerHTML = '';
-        playerScoreEl.textContent = '0';
-        finalScoreEl.textContent = '0';
     }
 }

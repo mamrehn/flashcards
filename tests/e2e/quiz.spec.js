@@ -59,7 +59,7 @@ async function joinQuiz(device, code, name) {
     await expect(page.locator('#player-name-input')).toBeFocused();
     await page.keyboard.type(name);
     await page.keyboard.press('Enter');
-    await expect(page.locator('#waiting-message')).toContainText('Du bist drin');
+    await expect(page.locator('#lobby-welcome-title')).toHaveText(/^Du bist drin, /);
     return page;
 }
 
@@ -71,6 +71,15 @@ async function joinQuiz(device, code, name) {
 async function answer(page, optionSelector = '.option-btn:not([disabled])') {
     await page.locator(`#player-question ${optionSelector}`).first().click();
     await page.click('#submit-answer-btn');
+}
+
+/**
+ * The teacher's way from the solution to the next question.
+ * @param {import('@playwright/test').Page} host
+ */
+async function nextQuestion(host) {
+    await host.click('#show-standings-btn');
+    await host.click('#show-next-btn');
 }
 
 /**
@@ -102,7 +111,7 @@ test('lobby: emoji stripped, the dice gives a random name the player cannot undo
 
     const title = rude.locator('#lobby-welcome-title');
     await expect(title).not.toContainText('Rüpel');
-    const newName = (await title.textContent()).replace('Willkommen, ', '').replace('!', '');
+    const newName = (await title.textContent()).replace('Du bist drin, ', '').replace('!', '');
     // Kahoot / Ubuntu style: alliterative adjective + animal, e.g. "Brave Badger".
     expect(newName).toMatch(/^([A-Z])[a-z]+ \1[a-z]+$/);
     await expect(names).toHaveText(['Mia', newName]);
@@ -138,7 +147,7 @@ test('a code snippet reaches the host screen and the phones, line breaks intact'
         }
         await answer(mia);
         if (n === 1) {
-            await host.click('#show-next-btn');
+            await nextQuestion(host);
         }
     }
 });
@@ -177,40 +186,36 @@ test('a relay restart mid-question resumes the round; double click and reload ar
             timeout: 30_000,
         });
         await answer(ben, `${resumed}:not([disabled])`);
-        await expect(host.locator('#show-next-btn')).toBeVisible();
+        await expect(host.locator('#show-standings-btn')).toBeVisible();
         for (const page of [mia, ben]) await expect(page.locator('#player-result')).toBeVisible();
     });
 
     await test.step('a double click on "Nächste Frage" advances exactly one question', async () => {
+        await host.click('#show-standings-btn');
         await host.locator('#show-next-btn').dblclick();
         for (const page of [mia, ben]) {
             await expect(page.locator('#player-question-counter')).toHaveText(/^Frage 2 von 2$/);
         }
-        await expect(host.locator('#question-counter')).toHaveText('Frage 2 von 2');
     });
 
-    await test.step('the final screen survives a reload', async () => {
+    await test.step('the own place, and nobody else on the phone, also after a reload', async () => {
         for (const page of [mia, ben]) await answer(page);
+        // The last result stays until the podium is out.
+        await expect(mia.locator('#player-result')).toBeVisible();
+        await expect(host.locator('#question-counter')).toHaveText('Frage 2 von 2');
         await host.click('#show-results-btn');
-        await expect(mia.locator('#player-final-result')).toBeVisible();
-        await expect(mia.locator('#player-leaderboard-container')).toContainText('Rangliste');
-        // Each row is numbered once (the list marker used to add a second
-        // "1.") and the player's own row is marked, with the place up front.
-        const ranking = mia.locator('#player-leaderboard-container .final-ranking');
-        await expect(ranking).toHaveCSS('list-style-type', 'none');
-        await expect(ranking.locator('li').first()).toHaveText(/^1\.\S/);
-        await expect(ranking.locator('.is-me')).toContainText('Mia (du)');
-        await expect(mia.locator('.final-own-rank')).toHaveText(/^Du bist auf Platz [12] von 2\.$/);
-        await mia.reload();
-        await expect(mia.locator('#player-final-result')).toBeVisible();
-        await expect(mia.locator('#player-leaderboard-container')).toContainText(
-            'Endgültige Rangliste'
-        );
-        await expect(ranking.locator('.is-me')).toContainText('Mia (du)');
+        const end = mia.locator('#player-final-result');
+        await expect(end).toBeVisible();
+        for (const reload of [false, true]) {
+            if (reload) await mia.reload();
+            await expect(end.locator('#final-headline')).toHaveText(/^Platz [12]$/);
+            await expect(end).not.toContainText('Ben');
+        }
     });
 
     await test.step('host and players start a second game', async () => {
         await expect(host.locator('#host-results')).toBeVisible();
+        await expect(host.locator('#leaderboard .podium-place')).toHaveCount(2);
         await expect(host.locator('#leaderboard')).toContainText('Mia');
         // Mia leaves by herself; Ben is sent back when the host ends the room.
         await mia.click('#play-again-btn');
@@ -226,7 +231,7 @@ test('a relay restart mid-question resumes the round; double click and reload ar
             await page.fill('#room-code-input', code2);
             await page.fill('#player-name-input', name);
             await page.click('#join-btn');
-            await expect(page.locator('#waiting-message')).toContainText('Du bist drin');
+            await expect(page.locator('#lobby-welcome-title')).toHaveText(/^Du bist drin, /);
         }
         await expect(host.locator('#players-list')).toContainText('Mia');
         await expect(host.locator('#players-list')).toContainText('Ben');
@@ -291,18 +296,21 @@ test('a matching round: pairs on the phone, partial credit, results on both scre
     await host.click('#start-questions-btn');
 
     await test.step('Mia pairs everything right, in either tap order', async () => {
-        await expect(mia.locator('#player-question-hint')).toHaveText(
-            'Tippe einen Begriff an, dann die passende Zuordnung.'
+        // The button says how, and turns into "Absenden" with the first pair.
+        await expect(mia.locator('#submit-answer-btn')).toHaveText(
+            'Erst links, dann rechts antippen'
         );
+        await expect(mia.locator('#submit-answer-btn')).toBeDisabled();
         // The projector shows both columns too, without the answers.
         await expect(host.locator('#host-current-options .host-match-item')).toHaveCount(7);
         await expect(tile(mia, 'right', 'Madrid')).toBeVisible();
         await pair(mia, term('Deutschland'), assignment('Berlin'));
-        await expect(mia.locator('.match-pair')).toHaveText(['Deutschland → Berlin✕']);
+        await expect(mia.locator('.match-pair')).toHaveText([/Deutschland\s*Berlin/]);
+        await expect(mia.locator('#submit-answer-btn')).toHaveText('Absenden');
         // One partner each: both tiles left their columns.
         await expect(tile(mia, 'left', 'Deutschland')).toHaveCount(0);
         await expect(tile(mia, 'right', 'Berlin')).toHaveCount(0);
-        await expect(mia.locator('.match-progress')).toHaveText('1 von 3 Zuordnungen');
+        await expect(mia.locator('.match-progress')).toHaveText('1 von 3 Paaren');
         await pair(mia, assignment('Paris'), term('Frankreich'));
         await pair(mia, term('Italien'), assignment('Rom'));
         // Nothing left to pair: the columns go, the distractor stays unpaired.
@@ -322,24 +330,26 @@ test('a matching round: pairs on the phone, partial credit, results on both scre
     });
 
     await test.step('verdicts on the phones, pair counts on the projector', async () => {
-        // The only question is also the last: the phones go on to the final
-        // screen; the round's verdict is rendered underneath it.
-        await expect(mia.locator('#player-final-result')).toBeVisible();
         await expect(mia.locator('#result-label')).toHaveText('Richtig!');
-        await expect(ben.locator('#result-icon')).toHaveText('1/3');
         await expect(ben.locator('#result-label')).toHaveText('Teilweise richtig');
-        await expect(ben.locator('.result-pick-tally')).toHaveText(
-            '2 richtige Zuordnungen fehlen · 2 falsche Zuordnungen'
+        await expect(ben.locator('#result-display')).toContainText(
+            '1 von 3 gefunden, 2 passen nicht'
         );
-        await expect(ben.locator('.correct-answer-chip.player-selected')).toHaveText([
+        await expect(ben.locator('.answer-row[data-state="found"] .option-text')).toHaveText([
             'Italien → Rom',
         ]);
-        const reveal = host.locator('#host-current-options li');
-        await expect(reveal.filter({ hasText: 'Italien → Rom (2× richtig)' })).toHaveCount(1);
-        await expect(reveal.filter({ hasText: 'Deutschland → Berlin (1× richtig)' })).toHaveCount(
-            1
+        await expect(ben.locator('.answer-row[data-state="missed"]')).toHaveCount(2);
+        const solution = host.locator('#host-current-options li');
+        await expect(
+            solution.filter({ hasText: 'Italien' }).locator('.solution-votes strong')
+        ).toHaveText('2');
+        await expect(
+            solution.filter({ hasText: 'Deutschland' }).locator('.solution-votes strong')
+        ).toHaveText('1');
+        await expect(solution.filter({ hasText: 'Madrid' })).toHaveText(
+            '„Madrid“ passt zu keinem Begriff.'
         );
-        await expect(reveal.filter({ hasText: 'Madrid – passt zu keinem Begriff' })).toHaveCount(1);
+        await expect(host.locator('#solution-summary')).toContainText('1 von 2');
     });
 
     await test.step('one right pair of three is a third of the points', async () => {
@@ -395,13 +405,63 @@ test('scoring and places: no gain from extra ticks, equal points share a place',
         const question = await page.locator('#player-question-text').textContent();
         await page
             .locator('#player-question .option-btn', {
-                has: page.locator('.option-btn-text', {
+                has: page.locator('.option-text', {
                     hasText: new RegExp(`^${wrongOption[question]}$`),
                 }),
             })
             .click();
         await page.click('#submit-answer-btn');
     }
-    await expect(host.locator('#scoreboard-list .scoreboard-item')).toHaveCount(2);
-    await expect(host.locator('#scoreboard-list .player-rank')).toHaveText(['1.', '1.']);
+    await host.click('#show-standings-btn');
+    await expect(host.locator('#scoreboard-list .rank-row')).toHaveCount(2);
+    await expect(host.locator('#scoreboard-list .player-rank')).toHaveText(['1', '1']);
+});
+
+test('the question screen shows only what is needed to answer; the topic screen the rest', async ({
+    device,
+}) => {
+    const { host, code } = await hostQuiz(device);
+    const mia = await joinQuiz(device, code, 'Mia');
+    await host.click('#start-questions-btn');
+
+    const topic = host.locator('#phase-veil');
+    await expect(topic).toHaveClass(/up/);
+    await expect(topic).toContainText('Frage 1 von 2');
+    await expect(topic.locator('#veil-double')).toBeHidden();
+
+    await expect(mia.locator('#player-question')).toBeVisible();
+    await expect(topic).not.toHaveClass(/up/);
+    // The number is there for screen readers only.
+    await expect(mia.locator('#player-question-counter')).toHaveClass(/sr-only/);
+    await expect(host.locator('#question-counter')).toBeHidden();
+    const send = mia.locator('#submit-answer-btn');
+    await expect(send).toBeDisabled();
+
+    // One of the two right options and a wrong one: partly right, and every
+    // option says why.
+    const question = await mia.locator('#player-question-text').textContent();
+    const picks = question.includes('Primzahlen') ? ['2', '4'] : ['Jupiter', 'Mars'];
+    for (const text of picks) {
+        await mia
+            .locator('#player-question .option-btn', { has: mia.getByText(text, { exact: true }) })
+            .click();
+    }
+    await expect(send).toHaveText('Absenden');
+    await send.click();
+    await expect(mia.locator('#result-label')).toHaveText('Teilweise richtig');
+    await expect(mia.locator('#result-display')).toContainText('1 von 2 gefunden, 1 passt nicht');
+    for (const state of ['found', 'missed', 'extra']) {
+        await expect(mia.locator(`.answer-row[data-state="${state}"]`)).toHaveCount(1);
+    }
+
+    // The class result comes first. The last round counts double: the topic
+    // screen says so, the question itself does not.
+    await host.click('#show-standings-btn');
+    await expect(host.locator('#class-result')).toContainText('Klassenziel 75 %');
+    await host.click('#show-next-btn');
+    await expect(topic.locator('#veil-double')).toBeVisible();
+    await expect(topic).not.toHaveClass(/up/);
+    for (const page of [host, mia]) {
+        await expect(page.getByText(/Doppelte/).locator('visible=true')).toHaveCount(0);
+    }
 });

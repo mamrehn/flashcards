@@ -195,7 +195,8 @@
     // Static markup asks for an icon with <i data-icon="check" data-size="20">.
     const fill = () => {
         for (const el of document.querySelectorAll('i[data-icon]')) {
-            el.replaceWith(icon(el.dataset.icon, Number(el.dataset.size) || 22));
+            const { icon: name, size, stroke } = el.dataset;
+            el.replaceWith(icon(name, Number(size) || 22, Number(stroke) || undefined));
         }
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fill);

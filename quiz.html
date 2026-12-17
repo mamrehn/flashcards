@@ -1,5 +1,5 @@
-﻿<!doctype html>
-<html lang="de">
+<!doctype html>
+<html lang="de" class="mode-live">
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -13,80 +13,70 @@
             type="image/svg+xml"
             href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2346178f'/><path d='M11 11h10a7 7 0 0 1 6.6 9.4l-.9 2.5a3.3 3.3 0 0 1-5.9.7l-1.2-2.1a2 2 0 0 0-1.7-1h-3.8a2 2 0 0 0-1.7 1l-1.2 2.1a3.3 3.3 0 0 1-5.9-.7l-.9-2.5A7 7 0 0 1 11 11z' fill='%23fff'/><rect x='8.4' y='16.2' width='5' height='1.9' rx='.9' fill='%2346178f'/><rect x='10.05' y='14.55' width='1.9' height='5' rx='.9' fill='%2346178f'/><circle cx='20.4' cy='16.1' r='1.35' fill='%23ff3355'/><circle cx='23.2' cy='18.2' r='1.35' fill='%23ff3355'/></svg>"
         />
-        <title>Multiplayer Quiz</title>
+        <meta name="theme-color" content="#efe8fb" />
+        <title>Quiz</title>
         <script src="vendor/qrcode-1.0.0.min.js"></script>
         <script defer src="vendor/jszip-3.10.1.min.js"></script>
         <link rel="stylesheet" href="theme.css" />
         <script src="theme.js"></script>
         <script src="logger.js"></script>
         <script src="sanitize.js"></script>
+        <script src="icons.js"></script>
         <script src="ui-dialog.js"></script>
         <script src="ws-client.js"></script>
         <link rel="stylesheet" href="quiz.css" />
     </head>
 
     <body>
-        <div class="container">
-            <header>
-                <a
-                    href="index.html"
-                    class="back-link"
-                    title="Zur Startseite"
-                    aria-label="Zur Startseite"
-                    >←</a
-                >
-                <h1>Multiplayer Quiz</h1>
-                <div data-theme-toggle-slot></div>
-            </header>
+        <header class="header">
+            <a
+                href="index.html"
+                class="back-link"
+                title="Zur Startseite"
+                aria-label="Zur Startseite"
+                ><i data-icon="back" data-size="22"></i
+            ></a>
+            <p class="header-title">Quiz</p>
+            <div data-theme-toggle-slot></div>
+        </header>
 
-            <div id="role-selection" class="view active card">
-                <h2>Wie möchtest du mitmachen?</h2>
+        <main class="page">
+            <div id="role-selection" class="view active">
+                <h1>Wie möchtest du mitmachen?</h1>
                 <div class="role-choices">
-                    <button id="player-btn" class="btn role-btn">
-                        <span class="role-btn-icon" aria-hidden="true">📱</span>
-                        <span class="role-btn-text">
-                            <span class="role-btn-title">Quiz beitreten</span>
-                            <span class="role-btn-hint">Mit dem Code vom Host mitspielen</span>
+                    <button id="player-btn" class="push role-btn">
+                        <i data-icon="play" data-size="30"></i>
+                        <span>
+                            <strong>Mitspielen</strong>
+                            <small>Mit dem Code von der Tafel</small>
                         </span>
                     </button>
-                    <button id="host-btn" class="btn role-btn role-btn-host">
-                        <span class="role-btn-icon" aria-hidden="true">🖥️</span>
-                        <span class="role-btn-text">
-                            <span class="role-btn-title">Quiz hosten</span>
-                            <span class="role-btn-hint"
-                                >Fragen laden und auf dem Beamer zeigen</span
-                            >
+                    <button id="host-btn" class="push-quiet role-btn">
+                        <i data-icon="people" data-size="30"></i>
+                        <span>
+                            <strong>Quiz leiten</strong>
+                            <small>Fragen laden und an der Tafel zeigen</small>
                         </span>
                     </button>
                 </div>
-                <button id="reconnect-host-btn" class="btn btn-reconnect hidden">
-                    Erneut als Host verbinden
-                </button>
-                <button id="reconnect-player-btn" class="btn btn-reconnect hidden">
-                    Erneut zum Quiz verbinden
-                </button>
+                <button id="reconnect-host-btn" class="push hidden">Quiz weiter leiten</button>
+                <button id="reconnect-player-btn" class="push hidden">Zurück ins Quiz</button>
             </div>
 
-            <div id="host-view" class="view card">
-                <h2 id="host-view-heading">Quiz hosten</h2>
+            <!-- ── The teacher's side ─────────────────────────────────── -->
+            <div id="host-view" class="view">
+                <div id="host-setup" class="setup">
+                    <h1>Quiz vorbereiten</h1>
 
-                <div id="host-setup">
-                    <section class="setup-step">
-                        <h3 class="setup-step-title">Fragen laden</h3>
-                        <div id="library-picker" class="library-picker hidden">
-                            <label for="library-deck-select" class="library-picker-label"
-                                >Aus der Bibliothek</label
-                            >
-                            <div class="library-picker-row">
+                    <section class="setup-step" id="quiz-drop-zone">
+                        <h2>Fragen</h2>
+                        <div class="deck-row">
+                            <div id="library-picker" class="library-picker hidden">
+                                <label for="library-deck-select">Deck aus der Bibliothek</label>
                                 <select id="library-deck-select">
                                     <option value="">Deck auswählen …</option>
                                 </select>
-                                <button type="button" id="library-load-btn" class="btn" disabled>
-                                    Laden
-                                </button>
                             </div>
-                        </div>
-                        <div class="upload-section">
                             <input
                                 type="file"
                                 id="json-file"
@@ -94,231 +84,270 @@
                                 multiple
                                 class="hidden"
                             />
-                            <div
-                                class="drop-zone"
-                                id="quiz-drop-zone"
-                                role="button"
-                                tabindex="0"
-                                aria-label="MC-Fragen aus Datei importieren"
-                            >
-                                <div class="drop-zone-content">
-                                    <span class="drop-zone-icon" aria-hidden="true">📂</span>
-                                    <span class="drop-zone-text">Eigene Datei importieren</span>
-                                    <span class="drop-zone-hint"
-                                        >.json oder .zip, nur Multiple-Choice-Fragen</span
-                                    >
-                                </div>
-                            </div>
-                            <p id="file-status" role="status"></p>
+                            <button type="button" id="own-file-btn" class="push-quiet">
+                                <i data-icon="upload" data-size="20"></i>Eigene Datei
+                            </button>
                         </div>
+                        <p id="file-status" role="status"></p>
                     </section>
 
-                    <div id="category-filter" class="category-filter hidden">
-                        <div class="category-filter-header">
-                            <h3>Kategorien auswählen</h3>
-                            <button
-                                type="button"
-                                id="category-filter-toggle-all"
-                                class="category-filter-toggle"
-                            >
+                    <section id="category-filter" class="setup-step hidden">
+                        <div class="setup-step-head">
+                            <h2>Themen</h2>
+                            <button type="button" id="category-filter-toggle-all" class="link-btn">
                                 Alle abwählen
                             </button>
                         </div>
-                        <p id="category-filter-summary" class="category-filter-summary"></p>
                         <div
                             id="category-filter-list"
                             class="category-filter-list"
                             role="group"
-                            aria-label="Kategorien für das Quiz auswählen"
+                            aria-label="Themen für das Quiz auswählen"
                         ></div>
-                    </div>
+                        <p id="category-filter-summary" class="setup-note"></p>
+                    </section>
 
-                    <section class="setup-step" id="setup-start">
-                        <h3 class="setup-step-title">Starten</h3>
-                        <div class="duration-setting">
-                            <span class="duration-setting-label" id="duration-label"
-                                >Zeit pro Frage (Sekunden)</span
-                            >
-                            <div
-                                class="duration-range-row"
-                                role="group"
-                                aria-labelledby="duration-label"
-                            >
-                                <div class="duration-input-group">
-                                    <label for="question-duration-min">Min</label>
+                    <section class="setup-step" id="setup-rules">
+                        <h2>Spielregeln</h2>
+                        <div class="rules">
+                            <div role="group" aria-labelledby="duration-label">
+                                <span class="field-label" id="duration-label"
+                                    >Sekunden pro Frage</span
+                                >
+                                <span class="rule-inputs">
                                     <input
                                         type="number"
                                         id="question-duration-min"
+                                        aria-label="mindestens"
                                         value="20"
                                         min="5"
-                                        max="60"
+                                        max="80"
                                         inputmode="numeric"
-                                        class="duration-input"
                                     />
-                                </div>
-                                <div class="duration-input-group">
-                                    <label for="question-duration-max">Max</label>
+                                    bis
                                     <input
                                         type="number"
                                         id="question-duration-max"
+                                        aria-label="höchstens"
                                         value="40"
                                         min="5"
-                                        max="60"
+                                        max="80"
                                         inputmode="numeric"
-                                        class="duration-input"
                                     />
+                                </span>
+                            </div>
+                            <div>
+                                <label class="field-label" for="class-goal">Klassenziel</label>
+                                <span class="rule-inputs">
+                                    <input
+                                        type="number"
+                                        id="class-goal"
+                                        value="75"
+                                        min="10"
+                                        max="100"
+                                        inputmode="numeric"
+                                    />
+                                    % gemeinsam richtig
+                                </span>
+                            </div>
+                            <label class="rule-check">
+                                <input type="checkbox" id="class-goal-shown" checked />
+                                Klassenziel zeigen
+                            </label>
+                        </div>
+                    </section>
+
+                    <div class="setup-start">
+                        <button id="start-quiz-btn" class="push">Warteraum öffnen</button>
+                        <p id="setup-start-hint" class="setup-note">
+                            Wähle zuerst ein Deck oder schreib unten eigene Fragen.
+                        </p>
+                    </div>
+
+                    <details class="setup-details" id="questions-list">
+                        <summary>
+                            <span id="questions-list-summary">Fragen ansehen</span
+                            ><i data-icon="down" data-size="20"></i>
+                        </summary>
+                        <div id="questions-container"></div>
+                    </details>
+
+                    <details class="setup-details" id="manual-question-details">
+                        <summary>
+                            Eigene Frage schreiben<i data-icon="down" data-size="20"></i>
+                        </summary>
+                        <form id="question-form">
+                            <label class="field-label" for="question-text">Frage</label>
+                            <input type="text" id="question-text" />
+                            <div class="option-group">
+                                <input
+                                    type="text"
+                                    class="option-input"
+                                    placeholder="Antwort 1"
+                                    aria-label="Antwort 1"
+                                />
+                                <label
+                                    ><input
+                                        type="checkbox"
+                                        class="correct-checkbox"
+                                        aria-label="Antwort 1 ist richtig"
+                                    />
+                                    richtig</label
+                                >
+                            </div>
+                            <div class="option-group">
+                                <input
+                                    type="text"
+                                    class="option-input"
+                                    placeholder="Antwort 2"
+                                    aria-label="Antwort 2"
+                                />
+                                <label
+                                    ><input
+                                        type="checkbox"
+                                        class="correct-checkbox"
+                                        aria-label="Antwort 2 ist richtig"
+                                    />
+                                    richtig</label
+                                >
+                            </div>
+                            <div class="form-actions">
+                                <button type="button" id="add-option-btn" class="push-quiet">
+                                    Noch eine Antwort
+                                </button>
+                                <button type="submit" class="push-quiet">Frage hinzufügen</button>
+                            </div>
+                        </form>
+                    </details>
+                </div>
+
+                <!-- Everything below is the board: measured on a 1920 × 1080
+                     screen and scaled to any other (quiz.css: --u). -->
+                <section id="qr-container" class="stage hidden" aria-label="Warteraum">
+                    <div class="strip">
+                        <h1>Mitmachen</h1>
+                        <p>
+                            <span id="player-count">0</span>
+                            <span id="player-count-words">sind dabei</span>
+                        </p>
+                    </div>
+                    <div class="lobby">
+                        <div class="lobby-join">
+                            <div
+                                id="qrcode"
+                                role="button"
+                                tabindex="0"
+                                aria-label="QR-Code vergrößern"
+                                title="Antippen zum Vergrößern"
+                            ></div>
+                            <p>
+                                oder
+                                <a id="join-link" class="join-link" href="#" target="_blank"></a
+                                ><br />mit dem Code
+                            </p>
+                            <p id="room-id" class="room-code"></p>
+                        </div>
+                        <div class="lobby-side">
+                            <ul class="players-list" id="players-list" aria-label="Dabei sind"></ul>
+                            <div class="lobby-foot">
+                                <section id="host-music-votes" aria-label="Spielmusik"></section>
+                                <div class="lobby-start">
+                                    <p id="lobby-goal"></p>
+                                    <label class="lobby-music" title="Musik im Warteraum">
+                                        <i data-icon="sound" data-size="24"></i>
+                                        <span class="sr-only">Musik im Warteraum</span>
+                                        <select id="host-lobby-music-select"></select>
+                                    </label>
+                                    <button id="start-questions-btn" class="push">
+                                        Quiz starten
+                                    </button>
                                 </div>
                             </div>
                         </div>
-                        <p id="setup-start-hint" class="setup-start-hint">
-                            Lade zuerst oben Fragen oder erstelle unten eigene.
-                        </p>
-                        <button id="start-quiz-btn" class="btn btn-accent btn-block">
-                            Quiz starten
-                        </button>
-                    </section>
-
-                    <details class="setup-details" id="manual-question-details">
-                        <summary>Eigene Frage erstellen</summary>
-                        <form id="question-form">
-                            <div>
-                                <label for="question-text">Frage:</label>
-                                <input
-                                    type="text"
-                                    id="question-text"
-                                    placeholder="Gib deine Frage ein"
-                                />
-                            </div>
-                            <div class="option-group">
-                                <input
-                                    type="text"
-                                    class="option-input"
-                                    placeholder="Option 1"
-                                    aria-label="Option 1"
-                                />
-                                <label
-                                    ><input
-                                        type="checkbox"
-                                        class="correct-checkbox"
-                                        aria-label="Option 1 ist richtig"
-                                    />
-                                    Richtig</label
-                                >
-                            </div>
-                            <div class="option-group">
-                                <input
-                                    type="text"
-                                    class="option-input"
-                                    placeholder="Option 2"
-                                    aria-label="Option 2"
-                                />
-                                <label
-                                    ><input
-                                        type="checkbox"
-                                        class="correct-checkbox"
-                                        aria-label="Option 2 ist richtig"
-                                    />
-                                    Richtig</label
-                                >
-                            </div>
-                            <button type="button" id="add-option-btn" class="btn btn-quiet">
-                                + Option
-                            </button>
-                            <button type="submit" class="btn">Frage hinzufügen</button>
-                        </form>
-                    </details>
-
-                    <details class="setup-details" id="questions-list">
-                        <summary id="questions-list-summary">Fragen ansehen</summary>
-                        <div id="questions-container">
-                            <p>Noch keine Fragen hinzugefügt</p>
-                        </div>
-                    </details>
-                </div>
-
-                <div id="qr-container" class="hidden">
-                    <div class="lobby-join">
-                        <h3>QR-Code scannen oder URL eingeben, um beizutreten:</h3>
-                        <div
-                            id="qrcode"
-                            role="button"
-                            tabindex="0"
-                            aria-label="QR-Code vergrößern"
-                            title="Klicken zum Vergrößern"
-                        ></div>
-                        <p class="qr-enlarge-hint">Klicken zum Vergrößern</p>
-                        <p class="join-step">
-                            URL eingeben:
-                            <a id="join-link" class="join-link" href="#" target="_blank"></a>
-                        </p>
-                        <p class="join-step">
-                            Dann Code eingeben:
-                            <span id="room-id" class="room-code"></span>
-                        </p>
                     </div>
-                    <div class="lobby-roster">
-                        <p class="player-count-line">
-                            Verbundene Spieler: <span id="player-count">0</span>
-                        </p>
-                        <div class="players-list" id="players-list"></div>
-                        <section class="host-lobby-music">
-                            <h4>Lobby-Musik</h4>
-                            <div id="host-lobby-music-options" class="host-music-options"></div>
-                            <p class="host-lobby-music-hint">
-                                Spielmusik wird per Spieler-Abstimmung entschieden.
-                            </p>
-                        </section>
-                        <p id="host-music-status" class="host-music-status hidden"></p>
-                        <button id="start-questions-btn" class="btn btn-accent btn-block hidden">
-                            Fragen starten
-                        </button>
-                    </div>
-                </div>
+                </section>
 
-                <div id="host-question-display" class="hidden">
-                    <h3 id="current-question-text"></h3>
-                    <pre class="card-code hidden" id="current-question-code"></pre>
-                    <ul id="host-current-options" class="host-options-list"></ul>
-                    <div class="double-points-badge hidden" id="double-points-badge" role="status">
-                        <span class="double-points-badge__multiplier">2×</span>
-                        <span class="double-points-badge__label">Doppelte Punkte!</span>
+                <section
+                    id="host-question-display"
+                    class="stage hidden"
+                    data-phase="question"
+                    aria-label="Frage"
+                >
+                    <div class="strip solution-strip">
+                        <p id="question-counter"></p>
+                        <p id="solution-summary"></p>
                     </div>
-                    <div class="question-counter" id="question-counter"></div>
-                    <div class="timer-bar-container">
-                        <div class="timer-bar" id="timer-bar"></div>
+                    <div class="question-box">
+                        <h1 id="current-question-text"></h1>
+                        <pre class="card-code hidden" id="current-question-code"></pre>
                     </div>
-                    <p>
-                        Spieler haben geantwortet: <span id="answers-count">0</span>/<span
-                            id="total-players"
-                            >0</span
+                    <ul id="host-current-options" class="host-options"></ul>
+                    <div class="stage-timer">
+                        <span class="answered" title="Antworten"
+                            ><i data-icon="check" data-size="24" data-stroke="3"></i
+                            ><span id="answers-count">0</span>/<span id="total-players">0</span
+                            ><span class="sr-only">haben geantwortet</span></span
                         >
-                    </p>
-                    <div id="host-scoreboard" class="scoreboard hidden">
-                        <h4>Aktuelle Rangliste (Top 10)</h4>
-                        <ol id="scoreboard-list"></ol>
+                        <div class="timer-track"><div id="timer-bar"></div></div>
+                        <span id="timer-seconds" class="timer-seconds"></span>
                     </div>
-                    <button id="show-next-btn" class="btn hidden">Nächste Frage</button>
-                    <button id="show-last-btn" class="btn btn-finish hidden">
-                        Letzte Frage &amp; Abschluss
-                    </button>
-                    <button id="show-results-btn" class="btn hidden">Endergebnisse anzeigen</button>
-                </div>
+                    <div class="stage-actions">
+                        <button id="show-standings-btn" class="push hidden">Weiter</button>
+                        <button id="show-results-btn" class="push hidden">Zur Siegerehrung</button>
+                    </div>
+                </section>
 
-                <div id="host-results" class="card hidden">
-                    <h3>Endgültige Rangliste</h3>
-                    <div id="leaderboard"></div>
-                    <button id="new-quiz-btn" class="btn">Neues Quiz hosten</button>
-                </div>
+                <section id="host-scoreboard" class="stage hidden" aria-label="Zwischenstand">
+                    <div class="strip">
+                        <h1>Zwischenstand</h1>
+                        <p id="questions-left"></p>
+                    </div>
+                    <div class="standings">
+                        <div class="standings-left">
+                            <section id="class-result" class="class-result"></section>
+                            <section id="biggest-jump" class="jump hidden"></section>
+                        </div>
+                        <ol id="scoreboard-list" class="rank-list"></ol>
+                    </div>
+                    <div class="stage-actions">
+                        <button id="show-last-btn" class="push-quiet hidden">
+                            Nur noch eine Frage
+                        </button>
+                        <button id="show-next-btn" class="push hidden">Nächste Frage</button>
+                    </div>
+                </section>
+
+                <section id="host-results" class="stage hidden" aria-label="Endstand">
+                    <div class="strip"><h1>Endstand</h1></div>
+                    <div id="leaderboard" class="finale"></div>
+                    <div class="stage-actions">
+                        <p>Deinen eigenen Platz siehst du auf dem Handy.</p>
+                        <button id="show-topics-btn" class="push">Was sitzt schon?</button>
+                    </div>
+                </section>
+
+                <section id="host-topics" class="stage hidden" aria-label="Was sitzt schon?">
+                    <div class="strip">
+                        <p>Nach dem Quiz</p>
+                        <p id="topics-total"></p>
+                    </div>
+                    <h1 class="topics-title">Was sitzt schon?</h1>
+                    <ol id="topics-list" class="topics-list"></ol>
+                    <div class="stage-actions">
+                        <button id="new-quiz-btn" class="push-quiet">Neues Quiz</button>
+                    </div>
+                </section>
             </div>
 
-            <div id="player-view" class="view card">
-                <div id="join-form">
-                    <h2>Einem Quiz beitreten</h2>
-                    <label for="room-code-input" class="sr-only">Raumcode</label>
+            <!-- ── The students' side ─────────────────────────────────── -->
+            <div id="player-view" class="view">
+                <div id="join-form" class="join">
+                    <h1>Mitspielen</h1>
+                    <label class="field-label" for="room-code-input">Code von der Tafel</label>
                     <input
                         type="text"
                         id="room-code-input"
-                        placeholder="Code vom Beamer, z. B. AB 12"
+                        placeholder="AB 12"
                         autocapitalize="characters"
                         autocorrect="off"
                         spellcheck="false"
@@ -327,169 +356,150 @@
                         enterkeyhint="next"
                         maxlength="9"
                     />
-                    <label for="player-name-input" class="sr-only">Dein Name</label>
+                    <label class="field-label" for="player-name-input">Dein Name</label>
                     <input
                         type="text"
                         id="player-name-input"
-                        placeholder="Dein Name"
                         autocomplete="off"
                         autocapitalize="words"
                         enterkeyhint="go"
                         maxlength="50"
                     />
-                    <button id="join-btn" class="btn btn-block">Quiz beitreten</button>
-                    <p class="join-hint">Oder den QR-Code am Beamer scannen.</p>
+                    <button id="join-btn" class="push">Mitspielen</button>
                 </div>
 
-                <div id="waiting-room" class="hidden">
+                <div id="waiting-room" class="phone hidden">
                     <div class="lobby-welcome">
-                        <div class="lobby-welcome-art" aria-hidden="true">🛋️ ☕ 🎧</div>
-                        <h2 id="lobby-welcome-title" class="lobby-welcome-title">
-                            Willkommen in der Lobby
-                        </h2>
-                        <p id="waiting-message" class="lobby-welcome-status">
-                            Du bist drin — wir warten auf den Host.
-                        </p>
-                        <p class="lobby-welcome-hint">
-                            Lust mitzumachen, während du wartest? Stimme über die Musik ab und
-                            gestalte deinen Avatar 👇
-                        </p>
+                        <h1 id="lobby-welcome-title">Du bist drin!</h1>
+                        <p id="waiting-message" role="status">Bau deine Figur, bis es losgeht.</p>
                     </div>
 
-                    <section id="lobby-categories" class="lobby-section hidden">
-                        <h3>Heutige Themen</h3>
-                        <div id="lobby-categories-list" class="lobby-chips"></div>
+                    <section id="lobby-avatar" class="avatar-builder" aria-label="Deine Figur">
+                        <div class="avatar-ring">
+                            <div
+                                id="lobby-avatar-accessories"
+                                role="radiogroup"
+                                aria-label="Beruf"
+                            ></div>
+                            <div class="avatar-center" id="lobby-avatar-base"></div>
+                        </div>
+                        <div
+                            id="lobby-avatar-base-picker"
+                            class="avatar-bases"
+                            role="radiogroup"
+                            aria-label="Figur"
+                        ></div>
                     </section>
 
-                    <section id="lobby-music" class="lobby-section lobby-music-poll">
-                        <h3>Wähle die Spielmusik</h3>
-                        <div id="lobby-music-options" class="music-poll-grid"></div>
+                    <section id="lobby-music" class="lobby-section">
+                        <h2>Welche Musik soll laufen?</h2>
+                        <div
+                            id="lobby-music-options"
+                            class="music-options"
+                            role="group"
+                            aria-label="Spielmusik"
+                        ></div>
                         <p id="lobby-music-status" class="lobby-music-status"></p>
                     </section>
 
-                    <section id="lobby-avatar" class="lobby-section">
-                        <h3>Dein Avatar</h3>
-                        <div id="lobby-avatar-builder" class="avatar-builder">
-                            <div class="avatar-radial">
-                                <div class="avatar-center-wrapper">
-                                    <button
-                                        id="lobby-avatar-base"
-                                        class="avatar-base-center"
-                                        type="button"
-                                        aria-haspopup="true"
-                                        aria-expanded="false"
-                                        aria-label="Figur ändern"
-                                    ></button>
-                                    <div
-                                        id="lobby-avatar-base-picker"
-                                        class="avatar-base-picker hidden"
-                                        role="menu"
-                                    ></div>
-                                </div>
-                                <div
-                                    id="lobby-avatar-accessories"
-                                    class="avatar-accessory-ring"
-                                    role="radiogroup"
-                                    aria-label="Accessoire"
-                                ></div>
-                            </div>
-                            <p class="avatar-builder-hint">Personalisiere deinen Avatar.</p>
-                        </div>
+                    <section id="lobby-categories" class="lobby-section hidden">
+                        <h2>Heute geht es um</h2>
+                        <p id="lobby-categories-list"></p>
                     </section>
                 </div>
 
-                <div id="player-question" class="hidden">
-                    <h3 id="player-question-text"></h3>
+                <!-- Only what is needed to answer: no question number, no
+                     double points, no hint lines (students have 20 s). -->
+                <div id="player-question" class="phone hidden">
+                    <p id="player-question-counter" class="sr-only"></p>
+                    <div class="phone-timer">
+                        <div class="timer-track"><div id="player-timer-bar"></div></div>
+                        <span id="player-timer-seconds" class="timer-seconds"></span>
+                    </div>
+                    <h1 id="player-question-text"></h1>
                     <pre class="card-code hidden" id="player-question-code"></pre>
-                    <div
-                        class="double-points-badge hidden"
-                        id="player-double-points-badge"
-                        role="status"
-                    >
-                        <span class="double-points-badge__multiplier">2×</span>
-                        <span class="double-points-badge__label">Doppelte Punkte!</span>
-                    </div>
-                    <div class="question-counter" id="player-question-counter"></div>
-                    <div class="timer-bar-container">
-                        <div class="timer-bar" id="player-timer-bar"></div>
-                    </div>
-                    <p class="player-question-hint" id="player-question-hint">
-                        Mehrere Antworten möglich.
-                    </p>
-                    <div id="options-container"></div>
+                    <div id="options-container" role="group" aria-label="Antworten"></div>
                     <div class="submit-bar">
-                        <button id="submit-answer-btn" class="btn btn-block hidden">
-                            Antwort absenden
-                        </button>
+                        <button id="submit-answer-btn" class="push">Absenden</button>
                     </div>
                 </div>
 
-                <div id="player-result" class="hidden">
-                    <div id="result-status" class="result-status" data-state="correct">
-                        <div id="result-icon" class="result-icon" aria-hidden="true">✓</div>
-                        <div id="result-label" class="result-label">Richtig!</div>
-                    </div>
-                    <div id="result-points-pop" class="result-points-pop hidden" aria-live="polite">
-                        +0
-                    </div>
-                    <div class="result-score">Gesamt: <span id="player-score">0</span></div>
-                    <div id="result-display"></div>
-                    <p id="waiting-for-next" class="result-waiting">Warten auf nächste Frage…</p>
+                <div id="player-result" class="phone hidden">
+                    <p id="result-position" class="result-position"></p>
+                    <section id="result-status" class="verdict" data-state="correct">
+                        <div id="result-icon"></div>
+                        <h1 id="result-label"></h1>
+                        <p id="result-points-pop" class="result-points hidden"></p>
+                        <div id="result-display" class="result-display"></div>
+                    </section>
+                    <section id="result-moved" class="phone-box hidden"></section>
+                    <section id="result-tally" class="phone-box"></section>
+                    <section id="result-hope" class="phone-box hidden">
+                        <div>
+                            <strong>Noch alles drin</strong>
+                            <p>Jede Frage bringt mehr Punkte als die davor.</p>
+                        </div>
+                    </section>
+                    <p id="waiting-for-next" class="result-waiting"></p>
                 </div>
 
-                <div id="player-final-result" class="card hidden">
-                    <h2>Quiz beendet!</h2>
-                    <div id="player-leaderboard-container" style="margin-bottom: 15px"></div>
-                    <div class="score-display">
-                        Deine Endpunktzahl: <span id="final-score">0</span>
-                    </div>
-                    <p>Vielen Dank fürs Mitspielen!</p>
-                    <button id="play-again-btn" class="btn">Nochmal spielen</button>
+                <div id="player-final-result" class="phone hidden">
+                    <section class="final-head">
+                        <span id="final-avatar" class="final-avatar" aria-hidden="true"></span>
+                        <h1 id="final-headline"></h1>
+                        <p id="final-line"></p>
+                    </section>
+                    <section id="final-topics" class="phone-box final-topics hidden">
+                        <h2>Deine Themen</h2>
+                        <ul id="final-topics-list"></ul>
+                    </section>
+                    <section id="final-team" class="phone-box hidden"></section>
+                    <button id="play-again-btn" class="push-quiet">Neues Quiz</button>
                 </div>
             </div>
-        </div>
+        </main>
 
         <div id="qr-modal-overlay" class="qr-modal-overlay hidden">
-            <div id="qr-modal-content" class="qr-modal-content">
+            <div
+                id="qr-modal-content"
+                class="qr-modal-content"
+                role="dialog"
+                aria-label="Mitmachen"
+            >
                 <button id="qr-modal-close" class="qr-modal-close" aria-label="Schließen">
-                    &times;
+                    <i data-icon="cross" data-size="28"></i>
                 </button>
-                <h3>Zum Beitreten scannen oder URL eingeben</h3>
                 <div id="large-qrcode"></div>
-                <p class="join-step">
-                    URL eingeben:
-                    <a id="join-link-modal" class="join-link" href="#" target="_blank"></a>
-                </p>
-                <p class="join-step">
-                    Dann Code eingeben:
-                    <span id="modal-room-id" class="room-code"></span>
+                <p>
+                    oder <a id="join-link-modal" class="join-link" href="#" target="_blank"></a> mit
+                    dem Code <span id="modal-room-id" class="room-code"></span>
                 </p>
             </div>
         </div>
 
         <div id="confetti-container"></div>
 
-        <!-- Phase veil: full-viewport overlay used for stinger-driven
-             transitions (leaderboard ↔ question, → final). Theme-coloured
-             via data-theme; respects prefers-reduced-motion. Decorative,
-             aria-hidden so screen readers ignore it. The inner content
-             surfaces upcoming-question categories as mental priming. -->
-        <div id="phase-veil" class="phase-veil" aria-hidden="true">
-            <div class="phase-veil-content">
-                <p id="phase-veil-eyebrow" class="phase-veil-eyebrow"></p>
-                <div id="phase-veil-double" class="phase-veil-double hidden">
-                    <span class="phase-veil-double__multiplier">2×</span>
-                    <span class="phase-veil-double__label">Doppelte Punkte!</span>
+        <!-- Topic screen before each question: the only place that says which
+             question it is, what it is about, how it is answered and whether
+             it counts double. Covers the board while the jingle plays. -->
+        <div id="phase-veil" class="phase-veil stage" aria-hidden="true">
+            <div class="strip"><p id="veil-position"></p></div>
+            <div class="veil-main">
+                <div class="veil-topic">
+                    <p id="veil-topic"></p>
+                    <p id="veil-type"></p>
                 </div>
-                <div id="phase-veil-categories" class="phase-veil-categories"></div>
+                <div id="veil-double" class="veil-double hidden">
+                    <strong>2×</strong><span>Doppelte<br />Punkte!</span>
+                </div>
             </div>
+            <div id="veil-path" class="veil-path"></div>
         </div>
 
-        <!-- Only shown on the role-selection landing screen. Hidden once a
-             game is underway (host/player view) so nobody navigates away from
-             their session by accidentally tapping the link. -->
-        <footer id="privacy-footer" style="text-align: center; margin-top: 20px; font-size: 0.9em">
-            <p><a href="datenschutz.html" class="footer-link">Datenschutzhinweise</a></p>
+        <!-- Only on the first screen, so nobody leaves a running game by an
+             accidental tap. -->
+        <footer id="privacy-footer">
+            <a href="datenschutz.html" class="footer-link">Datenschutz</a>
         </footer>
 
         <!-- Main Application Script -->
