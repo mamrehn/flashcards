@@ -102,6 +102,9 @@ async function readDeckEntries(filePath, buf) {
     return [{ name: path.basename(filePath), content: buf.toString('utf8') }];
 }
 
+/** Card type → its key in the manifest's `types` (deck and category). */
+const TYPE_KEYS = { mc: 'multipleChoice', matching: 'matching', identify: 'identify' };
+
 /**
  *
  * @param filePath
@@ -179,29 +182,16 @@ async function processDeckFile(filePath) {
             // stored but never asked, so they don't count as questions.
             if (isPoolOnlyIdentify(card)) continue;
             validCards++;
-            const type = cardType(card);
-            switch (type) {
-                case 'mc': {
-                    typeCounts.multipleChoice++;
-                    break;
-                }
-                case 'matching': {
-                    typeCounts.matching++;
-                    break;
-                }
-                case 'identify': {
-                    typeCounts.identify++;
-                    break;
-                }
-                default: {
-                    typeCounts.text++;
-                }
-            }
+            const type = TYPE_KEYS[cardType(card)] || 'text';
+            typeCounts[type]++;
             if (Array.isArray(card.categories)) {
                 for (const c of card.categories) {
                     if (typeof c !== 'string' || c.trim() === '') continue;
                     const name = c.trim();
-                    categoryCounts.set(name, (categoryCounts.get(name) || 0) + 1);
+                    const entry = categoryCounts.get(name) || { count: 0, types: {} };
+                    entry.count++;
+                    entry.types[type] = (entry.types[type] || 0) + 1;
+                    categoryCounts.set(name, entry);
                 }
             }
         }
@@ -213,7 +203,7 @@ async function processDeckFile(filePath) {
 
     // Sort categories by count descending, then name ascending for stable output.
     const categories = [...categoryCounts.entries()]
-        .map(([name, count]) => ({ name, count }))
+        .map(([name, { count, types }]) => ({ name, count, types }))
         .toSorted((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'de'));
 
     const result = {

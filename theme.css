@@ -2,37 +2,120 @@
    Theme Infrastructure - Shared across all pages
    ============================================================================ */
 
+/* Source Sans 3 + Source Code Pro (variable), self-hosted, SIL OFL 1.1
+   (fonts/OFL-Source.txt): no request to a third party, works offline. The
+   latin-ext file is only fetched when a page shows such a letter (names like
+   "Çağla" in the quiz). */
+@font-face {
+    font-family: 'Source Sans 3';
+    font-weight: 200 900;
+    font-display: swap;
+    src: url('fonts/SourceSans3-latin.woff2') format('woff2');
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+        U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: 'Source Sans 3';
+    font-weight: 200 900;
+    font-display: swap;
+    src: url('fonts/SourceSans3-latin-ext.woff2') format('woff2');
+    unicode-range:
+        U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+        U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C4;
+}
+@font-face {
+    font-family: 'Source Code Pro';
+    font-weight: 200 900;
+    font-display: swap;
+    src: url('fonts/SourceCodePro-latin.woff2') format('woff2');
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+        U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* One colour, one meaning:
+     level 0–3   how well something sits: Üben, Wackelt, Fast, Sitzt; also
+                 the verdicts (0 not yet right, 1 partly, 3 right)
+     mode        where you are: blue = alone, violet = live with the class
+     ink         selected
+     letter a–g  the quiz options; cool hues only, so a letter never looks
+                 like "right" or "wrong"
+     type 1–3    card types, three steps of one blue
+   Every level also has its own sign and word, never the colour alone. */
 :root {
     /* Native controls (checkboxes, date pickers, selects, scrollbars) follow
        the theme; unchecked checkboxes were white squares in dark mode. */
     color-scheme: light;
 
-    /* System UI font. The old stack ('Segoe UI', Tahoma, Geneva, Verdana)
-       fell back to Verdana/Geneva on iPhones and Macs; on Windows and Android
-       nothing changes. */
     --font-sans:
-        system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial,
-        sans-serif;
-    --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+        'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+        'Noto Sans', Arial, sans-serif;
+    --font-mono:
+        'Source Code Pro', ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
 
-    --radius-sm: 4px;
-    --radius-md: 6px;
-    --radius-lg: 8px;
+    --radius-sm: 3px;
+    --radius-md: 4px;
+    --radius-lg: 6px;
     --radius-pill: 999px;
 
+    --ink: #1f2328;
+    --on-ink: #ffffff;
     --surface-color: #ffffff;
-    --surface-secondary: #f8f9fa;
-    --text-color: #333;
-    /* ≥ 4.5:1 on the page background and on white. */
-    --text-muted: #636b74;
-    --border-color: #dee2e6;
-    --input-border: #ced4da;
+    --surface-secondary: #f3f5f8;
+    --text-color: var(--ink);
+    --text-muted: #46505a;
+    --border-color: #d5d9de;
+    /* Control outlines: ≥ 3:1 on the card and on every page background. */
+    --input-border: #7d868f;
     --input-bg: #ffffff;
-    --shadow-color: rgba(0, 0, 0, 0.1);
+    --shadow-color: rgba(16, 32, 60, 0.14);
 
-    --shadow-sm: 0 1px 3px var(--shadow-color);
-    --shadow-md: 0 2px 4px var(--shadow-color);
-    --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.35);
+    --shadow-sm: none;
+    --shadow-md: 0 6px 16px var(--shadow-color);
+    --shadow-lg: 0 10px 40px rgba(16, 32, 60, 0.35);
+
+    /* How well it sits. */
+    --level-0: #f0937d;
+    --level-1: #ffcf4d;
+    --level-2: #9fd8b0;
+    --level-3: #247a48;
+    --level-0-tint: #fdece7;
+    --level-1-tint: #fff5d9;
+    --level-2-tint: #eef8f1;
+    --level-3-tint: #d5eddd;
+    --on-level: #1f2328;
+    --on-level-3: #ffffff;
+    /* Level colours as text: ≥ 4.5:1 on the card and on their own tint. */
+    --level-0-text: #a13a20;
+    --level-1-text: #7a5200;
+    --level-3-text: #1f6b3f;
+
+    /* Options in the quiz. Smallest distance ΔE 28 for A–D and 18 for all
+       seven, also with red-green blindness. */
+    --letter-a: #1d4ed8;
+    --letter-b: #a5d8ff;
+    --letter-c: #a78bfa;
+    --letter-d: #172554;
+    --letter-e: #94a3b8;
+    --letter-f: #0b5c8a;
+    --letter-g: #64748b;
+
+    /* Card types. */
+    --type-mc: #17396a;
+    --type-text: #4c82c9;
+    --type-match: #8fb6e8;
+    --type-other: #c9d3df;
+
+    /* Mode "neutral" (start page, library): paper, blue buttons. */
+    --mode: #2b62a8;
+    --mode-edge: #1d4a85;
+    --on-mode: #ffffff;
+    --mode-text: #2b62a8;
+    --mode-page: #ffffff;
+    --mode-line: #d5d9de;
+    --mode-well: #f3f5f8;
+    --mode-track: #d9dee4;
 
     /* Syntax highlighting in .card-code (GitHub light colours); each one is
        ≥ 4.5:1 on --surface-secondary. */
@@ -44,26 +127,102 @@
     --code-title: #8250df;
 }
 
+/* Learning alone: blue. */
+.mode-solo {
+    --mode-page: #dfe9f6;
+    --mode-line: #8aa5c9;
+    --mode-well: #eef3fa;
+    --mode-track: #b9cbe2;
+}
+
+/* Live with the class (quiz, poll, vote): violet. */
+.mode-live {
+    --mode: #46178f;
+    --mode-edge: #2b0f5c;
+    --mode-text: #46178f;
+    --mode-page: #efe8fb;
+    --mode-line: #cdbdec;
+    --mode-well: #f6f2fd;
+    --mode-track: #d9cbf3;
+    --text-muted: #4b4458;
+    --input-border: #857a9d;
+}
+
 [data-theme='dark'] {
     color-scheme: dark;
 
+    --ink: #e8edf2;
+    --on-ink: #17202b;
     /* Cards sit lighter than the page behind them. */
-    --surface-color: #2a2a3c;
-    --surface-secondary: #1e1e2e;
-    --text-color: #e0e0e0;
-    --text-muted: #a0a0b0;
-    --border-color: #3a3a4c;
-    --input-border: #4a4a5c;
-    --input-bg: #1e1e2e;
-    --shadow-color: rgba(0, 0, 0, 0.3);
+    --surface-color: #242a31;
+    --surface-secondary: #1b2026;
+    --text-muted: #b6c2cf;
+    --border-color: #3e4751;
+    --input-border: #7d8da0;
+    --input-bg: #1b2026;
+    --shadow-color: rgba(0, 0, 0, 0.35);
 
-    /* Catppuccin Mocha, whose base is this --surface-secondary; ≥ 5.8:1. */
+    --level-3: #4fae76;
+    --on-level-3: #10202f;
+    --level-0-tint: #4a2e28;
+    --level-1-tint: #453a1a;
+    --level-2-tint: #26382d;
+    --level-3-tint: #1d4530;
+    --level-0-text: #f7b3a2;
+    --level-1-text: #ffd977;
+    --level-3-text: #8fd9ad;
+
+    --type-mc: #5f8fd0;
+    --type-text: #8fb6e8;
+    --type-match: #c5daf5;
+    --type-other: #55616e;
+
+    --mode: #8db6e6;
+    --mode-edge: #5d88c0;
+    --on-mode: #10202f;
+    --mode-text: #9cc2ee;
+    --mode-page: #16191d;
+    --mode-line: #3e4751;
+    --mode-well: #1b2026;
+    --mode-track: #3a434d;
+
+    /* Catppuccin Mocha; ≥ 5.8:1 on --surface-secondary. */
     --code-keyword: #cba6f7;
     --code-string: #a6e3a1;
-    --code-comment: #9399b2;
+    --code-comment: #9ba3bd;
     --code-number: #fab387;
     --code-builtin: #f9e2af;
     --code-title: #89b4fa;
+}
+
+[data-theme='dark'].mode-solo {
+    --surface-color: #263445;
+    --surface-secondary: #1d2937;
+    --border-color: #41546b;
+    --input-bg: #1d2937;
+    --mode-page: #17202b;
+    --mode-line: #4d6077;
+    --mode-well: #1d2937;
+    --mode-track: #3a4b60;
+}
+
+[data-theme='dark'].mode-live {
+    --ink: #f1ecf8;
+    --on-ink: #1a1128;
+    --surface-color: #2c2140;
+    --surface-secondary: #241a36;
+    --text-muted: #c3b8d6;
+    --border-color: #4a3b66;
+    --input-border: #8c7dab;
+    --input-bg: #241a36;
+    --mode: #c9aef5;
+    --mode-edge: #8f6fc9;
+    --on-mode: #1a1128;
+    --mode-text: #d0b9f7;
+    --mode-page: #1a1128;
+    --mode-line: #4a3b66;
+    --mode-well: #241a36;
+    --mode-track: #43345f;
 }
 
 /* A card's code snippet (optional `code` field): shown under the question in
@@ -155,6 +314,125 @@ textarea {
     font-family: var(--font-sans);
 }
 
+body {
+    background-color: var(--mode-page);
+    color: var(--ink);
+}
+
+/* Icons from icons.js and inline SVGs: sized by their width/height. */
+svg.icon {
+    flex: none;
+    display: inline-block;
+    vertical-align: -0.2em;
+}
+
+/* Two-tone deck signs (icons.js: deckIcon). */
+.deck-icon .deck-fill {
+    fill: var(--mode);
+    stroke: none;
+}
+.deck-icon .deck-line {
+    stroke: var(--mode);
+}
+.deck-icon .deck-hole {
+    fill: var(--surface-color);
+    stroke: none;
+}
+
+/* The main button: solid, with a lower edge it is pressed into. */
+.push {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    box-sizing: border-box;
+    min-height: 54px;
+    padding: 0.4rem 1.25rem;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--mode);
+    color: var(--on-mode);
+    box-shadow: 0 3px 0 var(--mode-edge);
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.2;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+        transform 0.08s ease-out,
+        box-shadow 0.08s ease-out,
+        filter 0.15s;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.push:hover:not(:disabled) {
+    filter: brightness(1.08);
+}
+
+.push:active:not(:disabled) {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 var(--mode-edge);
+}
+
+.push:disabled {
+    background: transparent;
+    color: var(--ink);
+    box-shadow: none;
+    border: 2px solid var(--input-border);
+    cursor: not-allowed;
+}
+
+/* The second button: outline only. */
+.push-quiet {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    min-height: 48px;
+    padding: 0.35rem 1rem;
+    border: 1px solid var(--input-border);
+    border-radius: var(--radius-md);
+    background: var(--surface-color);
+    color: var(--ink);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.push-quiet:hover:not(:disabled) {
+    border-color: var(--ink);
+}
+
+:is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 3px solid var(--mode-text);
+    outline-offset: 2px;
+}
+
+/* A level as a round mark with its sign (icons.js: levelMark). */
+.level-mark {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--level-0);
+    color: var(--on-level);
+}
+.level-mark[data-level='1'] {
+    background: var(--level-1);
+}
+.level-mark[data-level='2'] {
+    background: var(--level-2);
+}
+.level-mark[data-level='3'] {
+    background: var(--level-3);
+    color: var(--on-level-3);
+}
+
 /* Smooth transition for theme changes - applied momentarily during toggle */
 html.theme-transition,
 html.theme-transition *,
@@ -200,46 +478,24 @@ html.theme-transition *::after {
 .theme-toggle {
     position: fixed;
     /* Keep clear of the iOS home indicator / notch when viewport-fit=cover. */
-    bottom: calc(1rem + env(safe-area-inset-bottom));
-    right: calc(1rem + env(safe-area-inset-right));
+    bottom: calc(0.75rem + env(safe-area-inset-bottom));
+    right: calc(0.75rem + env(safe-area-inset-right));
+    z-index: 9999;
+    display: grid;
+    place-items: center;
     width: 44px;
     height: 44px;
-    border-radius: 50%;
-    border: 2px solid rgba(128, 128, 128, 0.3);
-    background-color: rgba(255, 255, 255, 0.9);
-    cursor: pointer;
-    z-index: 9999;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.3rem;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-    transition:
-        background-color 0.3s,
-        transform 0.2s;
-    -webkit-tap-highlight-color: transparent;
     padding: 0;
-    line-height: 1;
+    border: 1px solid var(--input-border);
+    border-radius: var(--radius-md);
+    background-color: var(--surface-color);
+    color: var(--ink);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
 }
 
 .theme-toggle:hover {
-    transform: scale(1.1);
-}
-
-.theme-toggle:active {
-    transform: scale(0.95);
-}
-
-/* Keyboard focus ring — the round custom button otherwise shows only the UA
-   default, which is easy to miss on the translucent background. */
-.theme-toggle:focus-visible {
-    outline: 3px solid #1a73e8;
-    outline-offset: 2px;
-}
-
-[data-theme='dark'] .theme-toggle {
-    background-color: rgba(50, 50, 50, 0.9);
-    border-color: rgba(128, 128, 128, 0.4);
+    border-color: var(--ink);
 }
 
 @media (max-width: 768px) {
@@ -247,32 +503,20 @@ html.theme-transition *::after {
         top: calc(0.5rem + env(safe-area-inset-top));
         right: calc(0.5rem + env(safe-area-inset-right));
         bottom: auto;
-        /* 40px keeps the tap target close to the 44px guideline while staying
-           unobtrusive in the corner on small screens (was 32px). */
-        width: 40px;
-        height: 40px;
-        font-size: 1.05rem;
-        border-width: 1px;
     }
 }
 
 /* Inline variant: mounted into a page header's [data-theme-toggle-slot], so it
    takes part in the header's layout instead of floating over its text. */
-.theme-toggle.theme-toggle--inline,
-[data-theme='dark'] .theme-toggle.theme-toggle--inline {
+.theme-toggle.theme-toggle--inline {
     position: static;
     flex: 0 0 auto;
-    width: 40px;
-    height: 40px;
-    font-size: 1.05rem;
-    border: 1px solid transparent;
+    border-color: transparent;
     background-color: transparent;
-    box-shadow: none;
 }
 
 .theme-toggle.theme-toggle--inline:hover {
-    transform: none;
-    background-color: rgba(128, 128, 128, 0.15);
+    background-color: var(--mode-well);
 }
 
 [data-theme-toggle-slot] {
@@ -302,13 +546,13 @@ html.theme-transition *::after {
     pointer-events: none;
 }
 
-/* In the app's own colour, like the quiz's toasts. */
+/* Ink on paper in both themes, so a toast never looks like a verdict. */
 .message-popup {
     padding: 0.7rem 1.1rem;
-    border-radius: 8px;
-    background: var(--primary, #4a6fa5);
-    color: var(--on-primary, #fff);
-    font-size: 0.95rem;
+    border-radius: var(--radius-md);
+    background: var(--ink);
+    color: var(--on-ink);
+    font-size: 1rem;
     line-height: 1.4;
     text-align: center;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
@@ -325,8 +569,7 @@ html.theme-transition *::after {
 }
 
 .message-popup.message-popup--error {
-    background: var(--danger, #dc3545);
-    color: #fff;
+    border-left: 8px solid var(--level-0);
 }
 
 /* ── Accessible confirm/prompt dialog (replaces native confirm/prompt) ─────── */
@@ -346,10 +589,10 @@ html.theme-transition *::after {
     width: 100%;
     max-width: 26rem;
     padding: 1.25rem;
-    border-radius: 10px;
-    background: var(--surface-color, #fff);
-    color: var(--text-color, #333);
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+    border-radius: var(--radius-lg);
+    background: var(--surface-color);
+    color: var(--ink);
+    box-shadow: var(--shadow-lg);
 }
 
 .ui-modal-message {
@@ -366,7 +609,7 @@ html.theme-transition *::after {
     padding: 0.55rem 0.75rem;
     font-size: max(16px, 1rem);
     border: 1px solid var(--input-border, #ced4da);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     background: var(--input-bg, #fff);
     color: var(--text-color, #333);
 }
@@ -379,32 +622,31 @@ html.theme-transition *::after {
 }
 
 .ui-modal-btn {
-    min-height: 44px;
-    padding: 0.5rem 1.1rem;
-    border: none;
-    border-radius: 6px;
+    min-height: 48px;
+    padding: 0.4rem 1.1rem;
+    border: 0;
+    border-radius: var(--radius-md);
     font-size: 1rem;
-    font-weight: 600;
+    font-weight: 700;
     cursor: pointer;
 }
 
 .ui-modal-cancel {
-    background: var(--surface-secondary, #e9ecef);
-    color: var(--text-color, #333);
+    border: 1px solid var(--input-border);
+    background: var(--surface-color);
+    color: var(--ink);
+    font-weight: 600;
 }
 
 .ui-modal-confirm {
-    background: var(--primary-color, var(--primary, #4a6fa5));
-    /* Dark themes lighten the primary; white text on it failed contrast. */
-    color: var(--on-primary, #fff);
+    background: var(--mode);
+    color: var(--on-mode);
+    box-shadow: 0 3px 0 var(--mode-edge);
 }
 
+/* Deleting is announced by its wording; red is kept for nothing else here. */
 .ui-modal-danger {
-    background: var(--danger, #dc3545);
+    background: #b3261e;
     color: #fff;
-}
-
-.ui-modal-btn:focus-visible {
-    outline: 3px solid #1a73e8;
-    outline-offset: 2px;
+    box-shadow: 0 3px 0 #7d1610;
 }

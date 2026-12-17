@@ -19,8 +19,8 @@ test('start page and library load everything from this site', async ({ device, b
     });
 
     await page.goto('/index.html');
-    const icons = page.locator('svg.icon');
-    await expect(icons).toHaveCount(4);
+    const icons = page.locator('.door-art svg');
+    await expect(icons).toHaveCount(2);
     for (const box of await icons.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()))) {
         expect(box.width).toBeGreaterThan(10);
     }
@@ -176,7 +176,7 @@ test('a library import shows up as imported and stays selected after a reload', 
     await expect(page.locator('#my-decks-link')).toBeVisible();
     await expect(
         page.locator('.deck-card', { hasText: 'Allgemeinwissen' }).locator('.status-pill')
-    ).toHaveText('✓ Importiert');
+    ).toHaveText('geladen');
 
     // Deleting the deck in the study app clears that badge again.
     await page.goto('/cards.html');

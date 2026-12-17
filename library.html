@@ -8,7 +8,7 @@
             content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self';"
         />
         <meta name="referrer" content="no-referrer" />
-        <meta name="theme-color" content="#2e7d32" />
+        <meta name="theme-color" content="#ffffff" />
         <link rel="manifest" href="manifest.json" />
         <link
             rel="icon"
@@ -21,74 +21,75 @@
         <script src="theme.js"></script>
         <script src="logger.js"></script>
         <script src="sanitize.js"></script>
+        <script src="icons.js"></script>
         <link rel="stylesheet" href="library.css" />
     </head>
     <body>
-        <div class="container">
-            <header class="library-header">
-                <a
-                    href="index.html"
-                    class="back-link"
-                    title="Zur Startseite"
-                    aria-label="Zur Startseite"
-                    >←</a
-                >
-                <div class="header-content">
-                    <h1 id="library-title">📚 Bibliothek</h1>
-                    <p id="library-subtitle">Wähle ein Deck zum Importieren</p>
-                </div>
-                <a href="cards.html" id="my-decks-link" class="header-link" hidden>Meine Decks</a>
-                <div data-theme-toggle-slot></div>
-            </header>
+        <header class="topbar">
+            <a href="index.html" class="topbar-home">Lernkarten</a>
+            <a href="cards.html" id="my-decks-link" class="topbar-link" hidden>Meine Decks</a>
+            <div data-theme-toggle-slot></div>
+        </header>
 
+        <main class="container">
             <div id="loading-state" class="state-message">Lade Bibliothek …</div>
             <div id="error-state" class="state-message hidden"></div>
 
             <!-- Grid view (default) -->
             <section id="grid-view" class="hidden">
+                <div class="page-head">
+                    <h1>Bibliothek</h1>
+                    <p>Such dir ein Deck aus und leg gleich los.</p>
+                </div>
                 <div class="search-row">
-                    <label for="library-search" class="sr-only">Decks durchsuchen</label>
-                    <input
-                        type="search"
-                        id="library-search"
-                        class="library-search-input"
-                        placeholder="🔍 Decks durchsuchen …"
-                        enterkeyhint="search"
-                        autocomplete="off"
-                    />
+                    <div class="search-field">
+                        <i data-icon="search" data-size="20"></i>
+                        <label for="library-search" class="sr-only">Decks durchsuchen</label>
+                        <input
+                            type="search"
+                            id="library-search"
+                            class="library-search-input"
+                            placeholder="Decks durchsuchen"
+                            enterkeyhint="search"
+                            autocomplete="off"
+                        />
+                    </div>
+                    <div
+                        id="grade-chips"
+                        class="grade-chips"
+                        role="group"
+                        aria-label="Klassenstufe"
+                    ></div>
                     <button
                         type="button"
                         id="facets-toggle"
-                        class="facets-toggle-btn"
+                        class="chip"
                         aria-expanded="false"
                         aria-controls="facets-panel"
                     >
-                        🎛 Filter
+                        <span id="facets-toggle-label">Filter</span>
+                        <i data-icon="down" data-size="16"></i>
                     </button>
                 </div>
-                <p id="result-count" class="result-count" hidden></p>
-                <div class="grid-layout">
-                    <aside id="facets-panel" class="facets-panel">
-                        <div class="facets-panel-header">
-                            <h2 class="facets-panel-title">Filter</h2>
-                            <button type="button" id="facets-clear" class="facets-clear-btn" hidden>
-                                Zurücksetzen
-                            </button>
-                        </div>
-                        <div id="facets"></div>
-                    </aside>
-                    <div class="grid-main">
-                        <div id="deck-grid" class="deck-grid"></div>
-                        <div id="empty-state" class="state-message hidden"></div>
-                    </div>
-                </div>
+                <aside id="facets-panel" class="facets-panel" aria-label="Filter" hidden>
+                    <div id="facets"></div>
+                    <button type="button" id="facets-clear" class="facets-clear-btn" hidden>
+                        Filter zurücksetzen
+                    </button>
+                </aside>
+                <p id="result-count" class="result-count" role="status" hidden></p>
+                <div id="deck-grid" class="deck-grid"></div>
+                <div id="empty-state" class="state-message hidden"></div>
             </section>
 
             <!-- Detail view (when ?deck=<id>) -->
             <section id="detail-view" class="hidden">
+                <a href="library.html" class="back-link"
+                    ><i data-icon="back" data-size="18"></i>Bibliothek</a
+                >
                 <div id="detail-content"></div>
             </section>
-        </div>
+        </main>
 
         <!-- Self-hosted (vendor/README.md): offline-capable, no CDN requests. -->
         <script defer src="vendor/marked-16.3.0.umd.min.js"></script>

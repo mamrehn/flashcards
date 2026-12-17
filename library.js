@@ -11,7 +11,6 @@
 const MANIFEST_URL = 'decks/library.json';
 const SAVED_DECKS_KEY = 'flashcardDecks';
 const LIBRARY_META_KEY = 'flashcardLibraryMeta';
-const NARROW_QUERY = '(max-width: 600px)';
 
 let manifest = null;
 
@@ -25,8 +24,8 @@ const els = {
     backLink: null,
     search: null,
     empty: null,
-    title: null,
-    subtitle: null,
+    gradeChips: null,
+    facetsLabel: null,
     resultCount: null,
     facetsPanel: null,
     facets: null,
@@ -44,7 +43,6 @@ const FACET_DEFS = [
     { key: 'institution', label: 'Schulart' },
     { key: 'program', label: 'Bildungsgang' },
     { key: 'subject', label: 'Fach' },
-    { key: 'gradeLevel', label: 'Klassenstufe' },
     { key: 'learningUnit', label: 'Lerneinheit' },
     // Categories live at the deck level (deck.categories[].name), not
     // inside meta. Default-collapsed because the value list is long
@@ -112,8 +110,8 @@ function cacheElements() {
     els.backLink = document.querySelector('.back-link');
     els.search = document.querySelector('#library-search');
     els.empty = document.querySelector('#empty-state');
-    els.title = document.querySelector('#library-title');
-    els.subtitle = document.querySelector('#library-subtitle');
+    els.gradeChips = document.querySelector('#grade-chips');
+    els.facetsLabel = document.querySelector('#facets-toggle-label');
     els.resultCount = document.querySelector('#result-count');
     els.facetsPanel = document.querySelector('#facets-panel');
     els.facets = document.querySelector('#facets');
@@ -130,11 +128,10 @@ function bindEvents() {
     // (no reload); from the grid, fall through to the default index.html
     // link target.
     els.backLink.addEventListener('click', (e) => {
-        if (new URLSearchParams(location.search).get('deck')) {
-            e.preventDefault();
-            history.pushState({}, '', 'library.html');
-            routeFromURL();
-        }
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault();
+        history.pushState({}, '', 'library.html');
+        routeFromURL();
     });
     els.search.addEventListener('input', () => {
         filterState.text = els.search.value.trim().toLowerCase();
@@ -145,8 +142,8 @@ function bindEvents() {
         applyFiltersToUI();
     });
     els.facetsToggle.addEventListener('click', () => {
-        const open = els.facetsPanel.classList.toggle('facets-panel--open');
-        els.facetsToggle.setAttribute('aria-expanded', String(open));
+        els.facetsPanel.hidden = !els.facetsPanel.hidden;
+        els.facetsToggle.setAttribute('aria-expanded', String(!els.facetsPanel.hidden));
     });
     globalThis.addEventListener('popstate', routeFromURL);
 }
@@ -195,13 +192,6 @@ function routeFromURL() {
 function showGrid() {
     els.detail.classList.add('hidden');
     els.gridContainer.classList.remove('hidden');
-    els.title.textContent = '📚 Bibliothek';
-    els.backLink.href = 'index.html';
-    els.backLink.title = 'Zur Startseite';
-    els.subtitle.textContent =
-        manifest.decks.length === 0
-            ? 'Noch keine Decks verfügbar.'
-            : 'Wähle ein Deck zum Importieren';
     applyFiltersToUI();
 }
 
@@ -210,6 +200,7 @@ function showGrid() {
  * after any filter-state change.
  */
 function applyFiltersToUI() {
+    renderGradeChips();
     renderFacets();
     renderGrid();
     renderResultCount();
@@ -476,10 +467,9 @@ function renderResultCount() {
 function renderClearButton() {
     const activeFacetCount = [...filterState.facets.values()].reduce((n, s) => n + s.size, 0);
     els.facetsClear.hidden = activeFacetCount === 0;
-    // Surface the active count in the mobile toggle label so it
-    // remains useful when the panel is collapsed.
-    els.facetsToggle.textContent =
-        activeFacetCount > 0 ? `🎛 Filter (${activeFacetCount})` : '🎛 Filter';
+    // The class chips show their own state, so only the folded filters count.
+    const folded = activeFacetCount - (filterState.facets.get('gradeLevel')?.size || 0);
+    els.facetsLabel.textContent = folded > 0 ? `Filter (${folded})` : 'Filter';
 }
 
 /**
@@ -493,29 +483,66 @@ function resetAllFilters() {
 }
 
 /**
- *
- * @param deck
+ * The words that tell which sign a deck gets (icons.js).
+ * @param {object} deck - manifest entry
+ * @returns {string}
+ */
+function deckWords(deck) {
+    return `${deck.title} ${deck.filename} ${deck.meta?.learningUnit || ''}`;
+}
+
+/**
+ * Where a deck belongs, in one line: "ITT, Klasse 11".
+ * @param {object|null} meta
+ * @returns {string}
+ */
+function deckPlace(meta) {
+    if (!meta) return '';
+    return [meta.subject, meta.gradeLevel ? `Klasse ${meta.gradeLevel}` : '']
+        .filter(Boolean)
+        .join(', ');
+}
+
+/**
+ * Build a deck card: the whole card opens the deck's page, its button starts
+ * learning right away.
+ * @param {object} deck - manifest entry
  * @param {{current: boolean}|null} status - see importStatus
+ * @returns {HTMLElement}
  */
 function buildDeckCard(deck, status) {
-    const card = document.createElement('a');
+    const card = document.createElement('article');
     card.className = 'deck-card';
-    card.href = `library.html?deck=${encodeURIComponent(deck.id)}`;
-    card.addEventListener('click', (e) => {
-        // Modified clicks (new tab/window) behave like normal links.
-        if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
-        e.preventDefault();
-        history.pushState({}, '', card.href);
-        routeFromURL();
-    });
 
-    const chips = buildMetaChips(deck.meta);
-    if (chips) card.append(chips);
-
+    const head = document.createElement('div');
+    head.className = 'deck-card-head';
+    head.append(globalThis.symbols.deckIcon(deckWords(deck), 48));
+    const names = document.createElement('div');
     const title = document.createElement('h2');
     title.className = 'deck-card-title';
-    title.textContent = deck.title;
-    card.append(title);
+    const link = document.createElement('a');
+    link.className = 'deck-card-link';
+    link.href = `library.html?deck=${encodeURIComponent(deck.id)}`;
+    link.textContent = deck.title;
+    link.addEventListener('click', (e) => {
+        // Let modified clicks (new tab/window) behave like normal links.
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault();
+        history.pushState({}, '', link.href);
+        routeFromURL();
+        globalThis.scrollTo(0, 0);
+    });
+    title.append(link);
+    names.append(title);
+    const place = deckPlace(deck.meta);
+    if (place) {
+        const placeEl = document.createElement('p');
+        placeEl.className = 'deck-card-place';
+        placeEl.textContent = place;
+        names.append(placeEl);
+    }
+    head.append(names);
+    card.append(head);
 
     if (deck.meta && deck.meta.description) {
         const desc = document.createElement('p');
@@ -524,56 +551,61 @@ function buildDeckCard(deck, status) {
         card.append(desc);
     }
 
-    const stats = document.createElement('div');
-    stats.className = 'deck-card-stats';
-    const line = document.createElement('p');
-    line.className = 'stats-line';
-    line.textContent = `📝 ${deck.questionCount} Fragen${formatTypeBreakdown(deck.types, ' (', ')')}`;
-    stats.append(line);
-    card.append(stats);
-
-    if (deck.categories.length > 0) {
-        // Phones: a shorter teaser keeps the grid scannable.
-        const narrow = globalThis.matchMedia?.(NARROW_QUERY).matches;
-        card.append(buildCategoryList(deck.categories, narrow ? 3 : 5));
-    }
-
+    const foot = document.createElement('div');
+    foot.className = 'deck-card-foot';
+    const count = document.createElement('p');
+    count.className = 'deck-card-count';
+    const number = document.createElement('strong');
+    number.textContent = String(deck.questionCount);
+    count.append(number, ' Karten');
+    foot.append(count);
     if (status) {
-        const statusEl = document.createElement('div');
-        statusEl.className = 'deck-card-status';
         const pill = document.createElement('span');
-        if (status.current) {
-            pill.className = 'status-pill imported';
-            pill.textContent = '✓ Importiert';
-        } else {
-            pill.className = 'status-pill update';
-            pill.textContent = '🔄 Aktualisierung verfügbar';
-        }
-        statusEl.append(pill);
-        card.append(statusEl);
+        pill.className = status.current ? 'status-pill imported' : 'status-pill update';
+        pill.append(
+            globalThis.symbols.icon(status.current ? 'check' : 'loop', 16, 3),
+            status.current ? 'geladen' : 'neue Fassung'
+        );
+        foot.append(pill);
     }
+    const go = document.createElement('a');
+    go.className = 'deck-card-go push-quiet';
+    go.href = `cards.html?import=${encodeURIComponent(deck.id)}`;
+    go.textContent = status ? 'Weiterlernen' : 'Lernen';
+    go.setAttribute('aria-label', `${go.textContent}: ${deck.title}`);
+    foot.append(go);
+    card.append(foot);
 
     return card;
 }
 
 /**
- * Compose chips for the small filename-encoded codes (subject/grade/unit).
- * Returns null when the deck has no meta block (older zips without one).
- * @param meta
+ * One chip per class level that occurs; tapping the active one shows all again.
  */
-function buildMetaChips(meta) {
-    if (!meta) return null;
-    const codes = [meta.gradeLevel, meta.subject, meta.learningUnit].filter(Boolean);
-    if (codes.length === 0) return null;
-    const wrap = document.createElement('div');
-    wrap.className = 'meta-chips';
-    for (const code of codes) {
-        const chip = document.createElement('span');
-        chip.className = 'meta-chip';
-        chip.textContent = code;
-        wrap.append(chip);
+function renderGradeChips() {
+    const grades = sortFacetValues(
+        'gradeLevel',
+        new Set(manifest.decks.flatMap((d) => getDeckValues(d, 'gradeLevel')))
+    );
+    const selected = filterState.facets.get('gradeLevel');
+    els.gradeChips.innerHTML = '';
+    els.gradeChips.hidden = grades.length < 2;
+    for (const grade of [null, ...grades]) {
+        const active = grade === null ? !selected : Boolean(selected?.has(grade));
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'chip';
+        chip.setAttribute('aria-pressed', String(active));
+        if (active) chip.append(globalThis.symbols.icon('check', 16, 3));
+        chip.append(grade === null ? 'Alle' : `Klasse ${grade}`);
+        chip.addEventListener('click', () => {
+            if (grade === null || active) filterState.facets.delete('gradeLevel');
+            else filterState.facets.set('gradeLevel', new Set([grade]));
+            applyFiltersToUI();
+            els.gradeChips.querySelector('[aria-pressed="true"]')?.focus();
+        });
+        els.gradeChips.append(chip);
     }
-    return wrap;
 }
 
 /**
@@ -594,7 +626,7 @@ function buildMetaTable(deck) {
         ['Schulart', m.institution],
         ['Bildungsgang', m.program],
         ['Fach', m.subject],
-        ['Klassenstufe', m.gradeLevel],
+        ['Klasse', m.gradeLevel],
         ['Lerneinheit', m.learningUnit],
         ['Autor:in', m.author],
         ['Datei', fileLink],
@@ -622,50 +654,83 @@ function buildMetaTable(deck) {
     return dl;
 }
 
+/** Card types in their fixed order: manifest key, icon, colour token, name. */
+const CARD_TYPES = [
+    { key: 'multipleChoice', icon: 'mc', name: 'Multiple Choice' },
+    { key: 'text', icon: 'text', name: 'Freitext' },
+    { key: 'matching', icon: 'match', name: 'Zuordnen' },
+    { key: 'identify', icon: 'other', name: 'Bilder' },
+];
+
 /**
- * Bullet list of categories with per-category counts. Caps at `limit`
- * with a "+N weitere" tail so tiles stay compact.
- * @param categories
- * @param limit
+ * The card types of a deck with their counts; also the key to the bars below.
+ * @param {object} types - counts by manifest key
+ * @returns {HTMLUListElement}
  */
-function buildCategoryList(categories, limit) {
+function buildTypeLegend(types) {
     const list = document.createElement('ul');
-    list.className = 'category-list';
-    const shown = categories.slice(0, limit);
-    for (const cat of shown) {
+    list.className = 'type-legend';
+    for (const { key, icon, name } of CARD_TYPES) {
+        if (!types[key]) continue;
         const li = document.createElement('li');
-        const name = document.createTextNode(cat.name + ' ');
-        const count = document.createElement('span');
-        count.className = 'cat-count';
-        count.textContent = `(${cat.count})`;
-        li.append(name);
-        li.append(count);
+        const mark = document.createElement('span');
+        mark.className = 'type-mark';
+        mark.dataset.type = icon;
+        mark.append(globalThis.symbols.typeIcon(icon, 17));
+        const count = document.createElement('strong');
+        count.textContent = String(types[key]);
+        li.append(mark, count, ` ${name}`);
         list.append(li);
-    }
-    if (categories.length > limit) {
-        const more = document.createElement('li');
-        more.className = 'cat-more';
-        more.textContent = `${categories.length - limit} weitere`;
-        list.append(more);
     }
     return list;
 }
 
 /**
- * "(23 Text + 26 MC)" — only shown when both types are present, so the
- * breakdown clearly explains the total rather than looking additive.
- * @param types
- * @param prefix
- * @param suffix
+ * The deck's topics, each as a bar split by card type. All bars share one
+ * scale, so their lengths can be compared.
+ * @param {Array<{name: string, count: number, types?: object}>} categories
+ * @returns {HTMLUListElement}
  */
-function formatTypeBreakdown(types, prefix, suffix) {
-    const parts = [];
-    if (types.text > 0) parts.push(`${types.text} Text`);
-    if (types.multipleChoice > 0) parts.push(`${types.multipleChoice} MC`);
-    if ((types.matching ?? 0) > 0) parts.push(`${types.matching} ZO`);
-    if ((types.identify ?? 0) > 0) parts.push(`${types.identify} Erkennen`);
-    if (parts.length < 2) return '';
-    return `${prefix}${parts.join(' + ')}${suffix}`;
+function buildTopicBars(categories) {
+    const longest = Math.max(...categories.map((c) => c.count));
+    const list = document.createElement('ul');
+    list.className = 'topic-bars';
+    for (const cat of categories) {
+        const li = document.createElement('li');
+        const name = document.createElement('span');
+        name.className = 'topic-name';
+        name.textContent = cat.name;
+        const bar = document.createElement('span');
+        bar.className = 'topic-bar';
+        const parts = [];
+        for (const { key, icon, name: typeName } of CARD_TYPES) {
+            const n = cat.types?.[key];
+            if (!n) continue;
+            const part = document.createElement('i');
+            part.dataset.type = icon;
+            part.style.width = `${(n / longest) * 100}%`;
+            part.title = `${n} ${typeName}`;
+            part.textContent = String(n);
+            bar.append(part);
+            parts.push(`${n} ${typeName}`);
+        }
+        if (parts.length === 0) {
+            // A library.json from before the split has only the totals.
+            const part = document.createElement('i');
+            part.dataset.type = 'other';
+            part.style.width = `${(cat.count / longest) * 100}%`;
+            bar.append(part);
+            parts.push(`${cat.count} Karten`);
+        }
+        bar.setAttribute('role', 'img');
+        bar.setAttribute('aria-label', parts.join(', '));
+        const total = document.createElement('strong');
+        total.className = 'topic-total';
+        total.textContent = String(cat.count);
+        li.append(name, bar, total);
+        list.append(li);
+    }
+    return list;
 }
 
 /**
@@ -673,9 +738,6 @@ function formatTypeBreakdown(types, prefix, suffix) {
  * @param deckId
  */
 function showDetail(deckId) {
-    els.backLink.href = 'library.html';
-    els.backLink.title = 'Zur Übersicht';
-
     const deck = manifest.decks.find((d) => d.id === deckId);
     if (!deck) {
         els.gridContainer.classList.add('hidden');
@@ -691,8 +753,6 @@ function showDetail(deckId) {
 
     els.gridContainer.classList.add('hidden');
     els.detail.classList.remove('hidden');
-    els.title.textContent = '📚 Deck-Details';
-    els.subtitle.textContent = '';
 
     renderDetail(deck, importStatus(deck, readLibraryMeta(), readSavedDeckIndex()));
 }
@@ -705,99 +765,80 @@ function showDetail(deckId) {
 function renderDetail(deck, status) {
     els.detailContent.innerHTML = '';
 
-    const card = document.createElement('div');
-    card.className = 'detail-card';
+    const head = document.createElement('div');
+    head.className = 'detail-head';
+    head.append(globalThis.symbols.deckIcon(deckWords(deck), 120));
+    const intro = document.createElement('div');
+    intro.className = 'detail-intro';
+    head.append(intro);
 
-    const title = document.createElement('h2');
+    const title = document.createElement('h1');
     title.className = 'detail-title';
     title.textContent = deck.title;
-    card.append(title);
-
-    if (status) {
-        if (status.current) {
-            card.append(
-                buildBanner(
-                    'imported-banner',
-                    '✓ Bereits importiert',
-                    'Du hast dieses Deck in der aktuellen Version. Re-Import behält deinen Fortschritt für unveränderte Fragen.'
-                )
-            );
-        } else {
-            card.append(
-                buildBanner(
-                    'update-banner',
-                    '🔄 Aktualisierung verfügbar',
-                    'Deine importierte Version ist nicht mehr aktuell. Beim Aktualisieren bleibt dein Lernfortschritt für unveränderte Fragen erhalten — nur Fragen mit geändertem Wortlaut starten neu.'
-                )
-            );
-        }
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'detail-actions detail-actions-top';
-
-    // One import path for all three cases: cards.html validates the cards,
-    // keeps the deck's meta (topic grouping) and SR progress survives for
-    // every question whose wording is unchanged.
-    const importHref = `cards.html?import=${encodeURIComponent(deck.id)}`;
-    const importBtn = document.createElement('a');
-    importBtn.href = importHref;
-    if (status && !status.current) {
-        importBtn.className = 'btn btn-update';
-        importBtn.textContent = '🔄 Aktualisieren & lernen';
-    } else {
-        importBtn.className = 'btn btn-primary';
-        importBtn.textContent = status ? '▶ Lernen starten' : '⬇ Importieren & lernen';
-    }
-    actions.append(importBtn);
-
-    const previewBtn = document.createElement('a');
-    previewBtn.className = 'btn btn-secondary';
-    previewBtn.href = `cards.html?preview=${encodeURIComponent(deck.id)}`;
-    previewBtn.textContent = '👁 Vorschau';
-    previewBtn.title = 'Alle Karten dieses Decks linear anzeigen — keine Speicherung';
-    actions.append(previewBtn);
-
-    card.append(actions);
+    intro.append(title);
 
     if (deck.meta && deck.meta.description) {
         const desc = document.createElement('p');
         desc.className = 'detail-description';
         desc.textContent = deck.meta.description;
-        card.append(desc);
+        intro.append(desc);
     }
 
-    card.append(buildMetaTable(deck));
-
-    // One prominent total + a sub-line that makes the breakdown explicit
-    // (avoids the "is it 49 + 23 + 26?" misread).
-    const summary = document.createElement('div');
-    summary.className = 'detail-summary';
-    const summaryCount = document.createElement('p');
-    summaryCount.className = 'detail-summary-count';
-    summaryCount.textContent = `${deck.questionCount} Fragen`;
-    summary.append(summaryCount);
-    const breakdown = formatDetailBreakdown(deck.types);
-    if (breakdown) {
-        const breakdownEl = document.createElement('p');
-        breakdownEl.className = 'detail-summary-breakdown';
-        breakdownEl.textContent = breakdown;
-        summary.append(breakdownEl);
+    const actions = document.createElement('div');
+    actions.className = 'detail-actions';
+    const importBtn = document.createElement('a');
+    importBtn.href = `cards.html?import=${encodeURIComponent(deck.id)}`;
+    importBtn.className = 'push';
+    if (status) {
+        importBtn.textContent = status.current ? 'Weiterlernen' : 'Neue Fassung holen';
+    } else {
+        importBtn.textContent = 'Jetzt lernen';
     }
-    card.append(summary);
+    const previewBtn = document.createElement('a');
+    previewBtn.className = 'push-quiet';
+    previewBtn.href = `cards.html?preview=${encodeURIComponent(deck.id)}`;
+    previewBtn.textContent = 'Karten ansehen';
+    previewBtn.title = 'Alle Karten dieses Decks nacheinander lesen, ohne zu speichern';
+    actions.append(importBtn, previewBtn);
+    intro.append(actions);
 
-    if (deck.categories.length > 0) {
-        const heading = document.createElement('h3');
-        heading.className = 'detail-section-title';
-        heading.textContent = `Kategorien (${deck.categories.length})`;
-        card.append(heading);
-        card.append(buildCategoryList(deck.categories, deck.categories.length));
+    if (status) {
+        const note = document.createElement('p');
+        note.className = 'detail-status';
+        note.append(
+            globalThis.symbols.icon(status.current ? 'check' : 'loop', 18, 3),
+            status.current
+                ? 'Du hast dieses Deck schon geladen.'
+                : 'Dieses Deck hat sich geändert. Dein Lernstand bleibt, nur umformulierte Fragen starten neu.'
+        );
+        intro.append(note);
     }
+    els.detailContent.append(head);
+
+    const columns = document.createElement('div');
+    columns.className = 'detail-columns';
+
+    const topics = document.createElement('section');
+    topics.className = 'detail-section';
+    const topicsHead = document.createElement('div');
+    topicsHead.className = 'detail-section-head';
+    const heading = document.createElement('h2');
+    heading.textContent = deck.categories.length > 0 ? 'Themen' : 'Kartenarten';
+    topicsHead.append(heading, buildTypeLegend(deck.types));
+    topics.append(topicsHead);
+    if (deck.categories.length > 0) topics.append(buildTopicBars(deck.categories));
+    columns.append(topics);
+
+    const facts = document.createElement('section');
+    facts.className = 'detail-section';
+    const factsHead = document.createElement('h2');
+    factsHead.textContent = `${deck.questionCount} Karten`;
+    facts.append(factsHead, buildMetaTable(deck));
+    columns.append(facts);
+    els.detailContent.append(columns);
 
     const longSection = buildLongDescription(deck.longDescription);
-    if (longSection) card.append(longSection);
-
-    els.detailContent.append(card);
+    if (longSection) els.detailContent.append(longSection);
 }
 
 /**
@@ -817,9 +858,8 @@ function buildLongDescription(md) {
         return null;
     }
     const wrap = document.createElement('section');
-    wrap.className = 'detail-long-description';
-    const heading = document.createElement('h3');
-    heading.className = 'detail-section-title';
+    wrap.className = 'detail-section detail-long-description';
+    const heading = document.createElement('h2');
     heading.textContent = 'Themenüberblick';
     wrap.append(heading);
 
@@ -863,40 +903,6 @@ function buildLongDescription(md) {
     }
     wrap.append(body);
     return wrap;
-}
-
-/**
- *
- * @param cls
- * @param title
- * @param detail
- */
-function buildBanner(cls, title, detail) {
-    const banner = document.createElement('div');
-    banner.className = cls;
-    const t = document.createElement('div');
-    t.className = 'banner-title';
-    t.textContent = title;
-    banner.append(t);
-    const d = document.createElement('div');
-    d.className = 'banner-detail';
-    d.textContent = detail;
-    banner.append(d);
-    return banner;
-}
-
-/**
- *
- * @param types
- */
-function formatDetailBreakdown(types) {
-    const parts = [];
-    if (types.text > 0) parts.push(`${types.text} Text-Antworten`);
-    if (types.multipleChoice > 0) parts.push(`${types.multipleChoice} Multiple Choice`);
-    if ((types.matching ?? 0) > 0) parts.push(`${types.matching} Zuordnungsaufgaben`);
-    if ((types.identify ?? 0) > 0) parts.push(`${types.identify} Erkennungsaufgaben`);
-    if (parts.length < 2) return '';
-    return `davon ${parts.join(' · ')}`;
 }
 
 /**

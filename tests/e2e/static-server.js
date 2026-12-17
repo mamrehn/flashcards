@@ -29,6 +29,7 @@ const TYPES = {
     '.ico': 'image/x-icon',
     '.zip': 'application/zip',
     '.opus': 'audio/ogg',
+    '.woff2': 'font/woff2',
     '.aac': 'audio/aac',
 };
 

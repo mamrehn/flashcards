@@ -15,404 +15,463 @@
             href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%235b47b0'/><polygon points='16,7 28,12.4 16,17.8 4,12.4' fill='%23fff'/><path d='M9.5 14.4V19c0 2 2.9 3.3 6.5 3.3s6.5-1.3 6.5-3.3v-4.6l-6.5 2.9z' fill='%23fff' opacity='.82'/><path d='M28 12.4V20' stroke='%23fff' stroke-width='1.3' stroke-linecap='round'/><circle cx='28' cy='21.3' r='1.7' fill='%23ffce4d'/></svg>"
         />
         <title>Lernkarten &amp; Quiz</title>
+        <meta name="theme-color" content="#ffffff" />
         <link rel="stylesheet" href="theme.css" />
         <script src="theme.js"></script>
         <script src="logger.js"></script>
         <style>
-            /* General body and font size for better readability and mobile friendliness */
-            body {
-                font-family: var(--font-sans);
-                font-size: 18px;
-                margin: 0;
-                padding: 0;
+            .page {
                 display: flex;
                 flex-direction: column;
-                justify-content: center;
-                align-items: center;
-                min-height: 100vh;
-                background-color: var(--light-color, #f7f7f7); /* Fallback for light color */
-                color: var(--dark-color, #333); /* Fallback for dark color */
-            }
-
-            /* Root colors for the Multiplayer Quiz app style */
-            :root {
-                --primary-color: #46178f;
-                --secondary-color: #5e22b2;
-                --accent-color: #ff3355;
-                --light-color: #f7f7f7;
-                --dark-color: #333;
-                --correct-color: #00c853;
-                --wrong-color: #ff3d00;
-            }
-
-            /* Root colors for the Flashcards app style */
-            .flashcard-colors {
-                --primary: #4a6fa5;
-                --secondary: #166088;
-                --light: #f8f9fa;
-                --dark: #343a40;
-                --success: #28a745;
-                --danger: #dc3545;
-                --warning: #ffc107;
-            }
-
-            .container {
-                text-align: center;
-                padding: 20px;
-                max-width: 900px;
-                width: 100%;
-                /* Padding inside the width: otherwise the page is 40px wider than
-                   a phone screen and mobile browsers zoom it out. */
                 box-sizing: border-box;
+                min-height: 100vh;
+                min-height: 100svh;
             }
 
-            header {
-                margin-bottom: 40px;
+            .topbar {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                min-height: 54px;
+                padding: env(safe-area-inset-top) 10px 0 24px;
+                border-bottom: 1px solid var(--border-color);
+                font-size: 1.1875rem;
+                font-weight: 700;
+            }
+
+            main {
+                flex: 1;
+                display: flex;
+                flex-direction: column;
+                gap: 24px;
+                box-sizing: border-box;
+                width: 100%;
+                max-width: 1100px;
+                max-height: 800px;
+                margin: 0 auto;
+                padding: 30px 48px 26px;
+            }
+
+            body {
+                margin: 0;
+                font-size: 1rem;
+                line-height: 1.4;
             }
 
             h1 {
-                font-size: 3em;
-                color: var(--primary-color, #46178f);
-                margin-bottom: 10px;
-            }
-
-            p {
-                font-size: 1.2em;
-                color: var(--dark-color, #333);
-            }
-
-            .button-container {
-                display: flex;
-                flex-wrap: wrap; /* Allow wrapping on small screens */
-                justify-content: center;
-                gap: 30px; /* Space between buttons */
-                margin-top: 50px;
-            }
-
-            .choice-button {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                text-decoration: none;
-                color: white;
-                padding: 30px 40px;
-                border-radius: 15px; /* More rounded corners */
-                font-size: 1.5em;
-                font-weight: bold;
-                transition: all 0.3s ease;
-                box-shadow: 0 8px 15px rgba(0, 0, 0, 0.2);
-                min-width: 280px; /* Ensure buttons are large enough */
-                max-width: 40%; /* Responsive width */
-                flex-grow: 1; /* Allow buttons to grow */
-            }
-
-            /* Inline SVG icons (Font Awesome Free 6.7.2 by @fontawesome -
-               https://fontawesome.com, icons CC BY 4.0). Sized in em like the
-               old icon font, so the font-size rules still apply. */
-            svg.icon {
-                display: inline-block;
-                height: 1em;
-                width: auto;
-                vertical-align: -0.125em;
-                fill: currentColor;
-            }
-
-            .choice-button svg.icon {
-                font-size: 3em; /* Large icon size */
-                margin-bottom: 15px;
-            }
-
-            .choice-button .sublabel {
-                font-size: 0.6em;
-                font-weight: 400;
-                /* 0.9 put it at 4.49:1 on the blue gradient, just under AA. */
-                opacity: 0.95;
-                margin-top: 8px;
-                line-height: 1.3;
-            }
-
-            /* Style for the Multiplayer Quiz button */
-            .quiz-button {
-                background: linear-gradient(
-                    45deg,
-                    var(--primary-color, #46178f),
-                    var(--secondary-color, #5e22b2)
-                );
-                border: 2px solid var(--accent-color, #ff3355);
-            }
-
-            .quiz-button:hover {
-                transform: translateY(-5px);
-                box-shadow: 0 12px 20px rgba(0, 0, 0, 0.3);
-                background: linear-gradient(
-                    45deg,
-                    var(--secondary-color, #5e22b2),
-                    var(--primary-color, #46178f)
-                );
-            }
-
-            /* Style for the Study Alone / Flashcards button */
-            .study-button {
-                /* Using flashcard colors */
-                background: linear-gradient(
-                    45deg,
-                    var(--primary, #4a6fa5),
-                    var(--secondary, #166088)
-                );
-                border: 2px solid var(--warning, #ffc107); /* Using warning color as an accent */
-            }
-
-            .study-button:hover {
-                transform: translateY(-5px);
-                box-shadow: 0 12px 20px rgba(0, 0, 0, 0.3);
-                background: linear-gradient(
-                    45deg,
-                    var(--secondary, #166088),
-                    var(--primary, #4a6fa5)
-                );
-            }
-
-            /* Poll secondary link — niche feature, deliberately less
-               prominent than the main study/quiz buttons. Teal tint so it
-               sits visually adjacent to the library link without copying it. */
-            .poll-link {
-                display: inline-flex;
-                align-items: center;
-                gap: 10px;
-                padding: 10px 20px;
-                background-color: transparent;
-                /* Darkened from #0d8a8a (~4.2:1) to clear WCAG AA 4.5:1 on white. */
-                color: #0a7575;
-                border: 2px solid #14a8a8;
-                border-radius: 25px;
-                text-decoration: none;
-                font-size: 1em;
-                font-weight: 500;
-                transition: all 0.2s ease;
-            }
-
-            .poll-link svg.icon {
-                font-size: 1.1em;
-            }
-
-            .poll-link:hover {
-                background-color: #0a7575;
-                color: white;
-                transform: translateY(-2px);
-                box-shadow: 0 4px 10px rgba(13, 138, 138, 0.3);
-            }
-
-            [data-theme='dark'] .poll-link {
-                color: #5fcfcf;
-                border-color: #14a8a8;
-            }
-
-            [data-theme='dark'] .poll-link:hover {
-                background-color: #14a8a8;
-                color: white;
-            }
-
-            /* Optional secondary action — pre-made library decks.
-           Visually de-emphasized to make clear that bringing your own
-           cards is the main path; library is just a convenience. */
-            .secondary-action {
-                margin-top: 30px;
-                text-align: center;
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: 8px;
-            }
-
-            .secondary-action .secondary-hint {
-                font-size: 0.85em;
-                color: var(--dark-color, #555);
-                opacity: 0.75;
                 margin: 0;
+                font-size: 2.75rem;
+                line-height: 1.1;
             }
 
-            .library-link {
+            .doors {
+                flex: 1;
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 24px;
+            }
+
+            /* The two big doors keep white text on deep fills in both themes. */
+            .door {
+                --fill: #2b62a8;
+                --edge: #1d4a85;
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+                box-sizing: border-box;
+                min-height: 340px;
+                padding: 32px 36px 30px;
+                border-radius: 8px;
+                background: var(--fill);
+                color: #fff;
+                box-shadow: 0 6px 0 var(--edge);
+                text-decoration: none;
+                transition:
+                    transform 0.1s ease-out,
+                    box-shadow 0.1s ease-out;
+                -webkit-tap-highlight-color: transparent;
+            }
+
+            .door--quiz {
+                --fill: #6b42a6;
+                --edge: #46178f;
+            }
+
+            .door:hover {
+                transform: translateY(-3px);
+                box-shadow: 0 9px 0 var(--edge);
+            }
+
+            .door:active {
+                transform: translateY(5px);
+                box-shadow: 0 1px 0 var(--edge);
+            }
+
+            .door-art {
+                flex: 1;
+                display: grid;
+                place-items: center;
+                min-height: 0;
+            }
+
+            .door-art svg {
+                width: min(320px, 82%);
+                height: auto;
+            }
+
+            .door strong {
+                font-size: 2.25rem;
+                line-height: 1.15;
+            }
+
+            .door-text {
+                font-size: 1.1875rem;
+            }
+
+            /* The loose card tips into the box when the door is touched. */
+            .loose-card {
+                transition: transform 0.25s ease-out;
+            }
+
+            .door:hover .loose-card,
+            .door:focus-visible .loose-card {
+                transform: translateY(16px) rotate(4deg);
+            }
+
+            .more {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0 40px;
+                padding-top: 12px;
+                border-top: 2px solid var(--ink);
+                font-size: 1.1875rem;
+                font-weight: 600;
+            }
+
+            .more a {
                 display: inline-flex;
                 align-items: center;
-                gap: 10px;
-                padding: 10px 20px;
-                background-color: transparent;
-                color: #2e7d32;
-                border: 2px solid #66bb6a;
-                border-radius: 25px;
-                text-decoration: none;
-                font-size: 1em;
-                font-weight: 500;
-                transition: all 0.2s ease;
+                min-height: 44px;
+                color: var(--ink);
+                text-underline-offset: 4px;
             }
 
-            .library-link svg.icon {
-                font-size: 1.1em;
+            .more a[href='poll.html'] {
+                color: #46178f;
             }
 
-            .library-link:hover {
-                background-color: #2e7d32;
-                color: white;
-                transform: translateY(-2px);
-                box-shadow: 0 4px 10px rgba(46, 125, 50, 0.3);
+            [data-theme='dark'] .more a[href='poll.html'] {
+                color: #d0b9f7;
             }
 
-            [data-theme='dark'] .library-link {
-                color: #81c784;
-                border-color: #43a047;
+            .more .legal {
+                margin-left: auto;
+                color: var(--text-muted);
+                font-size: 1rem;
+                font-weight: 400;
             }
 
-            [data-theme='dark'] .library-link:hover {
-                background-color: #43a047;
-                color: white;
-            }
+            @media (max-width: 700px) {
+                .topbar {
+                    padding-left: 16px;
+                }
 
-            [data-theme='dark'] .secondary-action .secondary-hint {
-                color: var(--dark-color, #ccc);
-            }
+                main {
+                    gap: 16px;
+                    max-height: none;
+                    padding: 16px 16px 12px;
+                }
 
-            footer {
-                margin-top: 50px;
-                font-size: 0.9em;
-            }
-
-            footer a {
-                color: var(--primary-color, #007bff);
-                text-decoration: none;
-            }
-
-            footer a:hover {
-                text-decoration: underline;
-            }
-
-            /* Dark Mode Overrides */
-            [data-theme='dark'] {
-                --primary-color: #7b4ec9;
-                --secondary-color: #8e5fd6;
-                --accent-color: #ff6b7f;
-                --light-color: #1e1e2e;
-                --dark-color: #e0e0e0;
-            }
-
-            /* Violet as text needs its light variant on the dark page
-               (#7b4ec9 is 2.9:1); the filled quiz button keeps the deep one. */
-            [data-theme='dark'] h1,
-            [data-theme='dark'] footer a {
-                color: #c4a6ea;
-            }
-
-            /* The study card's gradient in dark mode: the study app's light
-               dark-mode blues put white text at 2.8:1, so the deeper pair of
-               its dark progress headers is used here. */
-            [data-theme='dark'] .flashcard-colors {
-                --primary: #3a6a9e;
-                --secondary: #2a5a88;
-                --light: #2a2a3c;
-                --dark: #e0e0e0;
-                --warning: #ffca28;
-            }
-
-            /* Responsive adjustments */
-            @media (max-width: 768px) {
                 h1 {
-                    font-size: 2.5em;
+                    font-size: 1.75rem;
                 }
-                .choice-button {
-                    font-size: 1.3em;
-                    padding: 25px 30px;
-                    max-width: 90%; /* Take more width on smaller screens */
-                }
-                .choice-button svg.icon {
-                    font-size: 2.5em;
-                }
-                .button-container {
-                    flex-direction: column; /* Stack buttons vertically */
-                    gap: 20px;
-                }
-            }
 
-            @media (max-width: 480px) {
-                h1 {
-                    font-size: 2em;
+                .doors {
+                    grid-template-columns: minmax(0, 1fr);
+                    gap: 18px;
                 }
-                p {
-                    font-size: 1em;
+
+                .door {
+                    gap: 4px;
+                    min-height: 200px;
+                    padding: 18px 20px 16px;
                 }
-                .choice-button {
-                    font-size: 1.1em;
-                    padding: 20px 25px;
+
+                .door-art svg {
+                    width: min(190px, 60%);
                 }
-                .choice-button svg.icon {
-                    font-size: 2em;
+
+                .door strong {
+                    font-size: 1.625rem;
+                }
+
+                .door-text {
+                    font-size: 1rem;
+                }
+
+                .more {
+                    flex-direction: column;
+                    padding-top: 4px;
+                    font-size: 1.125rem;
+                }
+
+                .more .legal {
+                    margin-left: 0;
                 }
             }
         </style>
     </head>
     <body>
-        <div class="container">
-            <header>
-                <h1>Willkommen!</h1>
-                <p>
-                    Lerne mit deinen eigenen Lernkarten — oder nutze fertige Decks aus der
-                    Bibliothek.
-                </p>
+        <div class="page">
+            <header class="topbar">
+                <span>Lernkarten</span>
+                <div data-theme-toggle-slot></div>
             </header>
 
-            <div class="button-container">
-                <a href="cards.html" id="study-btn" class="choice-button study-button">
-                    <svg class="icon" viewBox="0 0 576 512" aria-hidden="true" focusable="false">
-                        <path
-                            d="M249.6 471.5c10.8 3.8 22.4-4.1 22.4-15.5l0-377.4c0-4.2-1.6-8.4-5-11C247.4 52 202.4 32 144 32C93.5 32 46.3 45.3 18.1 56.1C6.8 60.5 0 71.7 0 83.8L0 454.1c0 11.9 12.8 20.2 24.1 16.5C55.6 460.1 105.5 448 144 448c33.9 0 79 14 105.6 23.5zm76.8 0C353 462 398.1 448 432 448c38.5 0 88.4 12.1 119.9 22.6c11.3 3.8 24.1-4.6 24.1-16.5l0-370.3c0-12.1-6.8-23.3-18.1-27.6C529.7 45.3 482.5 32 432 32c-58.4 0-103.4 20-123 35.6c-3.3 2.6-5 6.8-5 11L304 456c0 11.4 11.7 19.3 22.4 15.5z"
-                        />
-                    </svg>
-                    <span>Alleine lernen (Lernkarten)</span>
-                    <span class="sublabel"
-                        >Eigene .json/.zip-Datei hochladen oder gespeichertes Deck wählen</span
-                    >
-                </a>
-                <a href="quiz.html" id="quiz-btn" class="choice-button quiz-button">
-                    <svg class="icon" viewBox="0 0 640 512" aria-hidden="true" focusable="false">
-                        <path
-                            d="M192 64C86 64 0 150 0 256S86 448 192 448l256 0c106 0 192-86 192-192s-86-192-192-192L192 64zM496 168a40 40 0 1 1 0 80 40 40 0 1 1 0-80zM392 304a40 40 0 1 1 80 0 40 40 0 1 1 -80 0zM168 200c0-13.3 10.7-24 24-24s24 10.7 24 24l0 32 32 0c13.3 0 24 10.7 24 24s-10.7 24-24 24l-32 0 0 32c0 13.3-10.7 24-24 24s-24-10.7-24-24l0-32-32 0c-13.3 0-24-10.7-24-24s10.7-24 24-24l32 0 0-32z"
-                        />
-                    </svg>
-                    <span>Wissen testen (Multiplayer Quiz)</span>
-                    <span class="sublabel"
-                        >Mit deinem eigenen Deck als Host oder als Mitspieler beitreten</span
-                    >
-                </a>
-            </div>
+            <main>
+                <h1>Was hast du vor?</h1>
 
-            <div class="secondary-action">
-                <p class="secondary-hint">
-                    Noch kein Deck? Optional kannst du fertige Beispiel-Decks ausprobieren:
-                </p>
-                <a href="library.html" id="library-btn" class="library-link">
-                    <svg class="icon" viewBox="0 0 448 512" aria-hidden="true" focusable="false">
-                        <path
-                            d="M96 0C43 0 0 43 0 96L0 416c0 53 43 96 96 96l288 0 32 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l0-64c17.7 0 32-14.3 32-32l0-320c0-17.7-14.3-32-32-32L384 0 96 0zm0 384l256 0 0 64L96 448c-17.7 0-32-14.3-32-32s14.3-32 32-32zm32-240c0-8.8 7.2-16 16-16l192 0c8.8 0 16 7.2 16 16s-7.2 16-16 16l-192 0c-8.8 0-16-7.2-16-16zm16 48l192 0c8.8 0 16 7.2 16 16s-7.2 16-16 16l-192 0c-8.8 0-16-7.2-16-16s7.2-16 16-16z"
-                        />
-                    </svg>
-                    <span>Bibliothek mit fertigen Decks öffnen</span>
-                </a>
-            </div>
+                <div class="doors">
+                    <a href="cards.html" id="study-btn" class="door door--study">
+                        <span class="door-art">
+                            <svg viewBox="-4 -14 264 128" aria-hidden="true" focusable="false">
+                                <g transform="translate(0 0)">
+                                    <path
+                                        d="M0 34v76h64V34"
+                                        fill="none"
+                                        stroke="#fff"
+                                        stroke-width="4"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="98"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#f0937d"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="87"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#f0937d"
+                                    />
+                                </g>
+                                <g transform="translate(64 0)">
+                                    <path
+                                        d="M0 34v76h64V34"
+                                        fill="none"
+                                        stroke="#fff"
+                                        stroke-width="4"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="98"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#ffcf4d"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="87"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#ffcf4d"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="76"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#ffcf4d"
+                                    />
+                                </g>
+                                <g transform="translate(128 0)">
+                                    <path
+                                        d="M0 34v76h64V34"
+                                        fill="none"
+                                        stroke="#fff"
+                                        stroke-width="4"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="98"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#9fd8b0"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="87"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#9fd8b0"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="76"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#9fd8b0"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="65"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#9fd8b0"
+                                    />
+                                </g>
+                                <g transform="translate(192 0)">
+                                    <path
+                                        d="M0 34v76h64V34"
+                                        fill="none"
+                                        stroke="#fff"
+                                        stroke-width="4"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="98"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#4fae76"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="87"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#4fae76"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="76"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#4fae76"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="65"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#4fae76"
+                                    />
+                                    <rect
+                                        x="9"
+                                        y="54"
+                                        width="46"
+                                        height="7"
+                                        rx="1"
+                                        fill="#4fae76"
+                                    />
+                                </g>
+                                <g class="loose-card">
+                                    <rect
+                                        x="194"
+                                        y="-6"
+                                        width="52"
+                                        height="32"
+                                        rx="2"
+                                        fill="#fff"
+                                        transform="rotate(-8 220 10)"
+                                    />
+                                    <path
+                                        d="M202 6h30M202 15h20"
+                                        stroke="#2b62a8"
+                                        stroke-width="3"
+                                        stroke-linecap="round"
+                                        transform="rotate(-8 220 10)"
+                                    />
+                                </g>
+                            </svg>
+                        </span>
+                        <strong>Alleine lernen</strong>
+                        <span class="door-text">Karte für Karte, in deinem Tempo.</span>
+                    </a>
+                    <a href="quiz.html" id="quiz-btn" class="door door--quiz">
+                        <span class="door-art">
+                            <svg viewBox="-2 -2 266 114" aria-hidden="true" focusable="false">
+                                <g transform="translate(0 0)">
+                                    <rect width="126" height="50" rx="4" fill="#fff" />
+                                    <path
+                                        d="M4 0h34v50H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4z"
+                                        fill="#1d4ed8"
+                                    />
+                                    <path
+                                        d="M52 25h52"
+                                        stroke="#46178f"
+                                        stroke-width="5"
+                                        stroke-linecap="round"
+                                    />
+                                </g>
+                                <g transform="translate(136 0)">
+                                    <rect width="126" height="50" rx="4" fill="#fff" />
+                                    <path
+                                        d="M4 0h34v50H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4z"
+                                        fill="#a5d8ff"
+                                    />
+                                    <path
+                                        d="M52 25h40"
+                                        stroke="#46178f"
+                                        stroke-width="5"
+                                        stroke-linecap="round"
+                                    />
+                                </g>
+                                <g transform="translate(0 60)">
+                                    <rect width="126" height="50" rx="4" fill="#fff" />
+                                    <path
+                                        d="M4 0h34v50H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4z"
+                                        fill="#a78bfa"
+                                    />
+                                    <path
+                                        d="M52 25h58"
+                                        stroke="#46178f"
+                                        stroke-width="5"
+                                        stroke-linecap="round"
+                                    />
+                                </g>
+                                <g transform="translate(136 60)">
+                                    <rect width="126" height="50" rx="4" fill="#fff" />
+                                    <path
+                                        d="M4 0h34v50H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4z"
+                                        fill="#172554"
+                                    />
+                                    <path
+                                        d="M52 25h46"
+                                        stroke="#46178f"
+                                        stroke-width="5"
+                                        stroke-linecap="round"
+                                    />
+                                </g>
+                            </svg>
+                        </span>
+                        <strong>Quiz spielen</strong>
+                        <span class="door-text">Live mit der ganzen Klasse.</span>
+                    </a>
+                </div>
 
-            <div class="secondary-action">
-                <p class="secondary-hint">Für Wahl oder spontane Umfrage:</p>
-                <a href="poll.html" id="poll-btn" class="poll-link">
-                    <svg class="icon" viewBox="0 0 576 512" aria-hidden="true" focusable="false">
-                        <path
-                            d="M96 80c0-26.5 21.5-48 48-48l288 0c26.5 0 48 21.5 48 48l0 304L96 384 96 80zm313 47c-9.4-9.4-24.6-9.4-33.9 0l-111 111-47-47c-9.4-9.4-24.6-9.4-33.9 0s-9.4 24.6 0 33.9l64 64c9.4 9.4 24.6 9.4 33.9 0L409 161c9.4-9.4 9.4-24.6 0-33.9zM0 336c0-26.5 21.5-48 48-48l16 0 0 128 448 0 0-128 16 0c26.5 0 48 21.5 48 48l0 96c0 26.5-21.5 48-48 48L48 480c-26.5 0-48-21.5-48-48l0-96z"
-                        />
-                    </svg>
-                    <span>Live-Umfrage / Abstimmung starten</span>
-                </a>
-            </div>
+                <nav class="more" aria-label="Mehr">
+                    <a href="library.html" id="library-btn">Fertige Decks in der Bibliothek</a>
+                    <a href="poll.html" id="poll-btn">Umfrage oder Wahl starten</a>
+                    <a href="datenschutz.html" class="legal">Datenschutzhinweise</a>
+                </nav>
+            </main>
         </div>
-        <footer style="text-align: center; margin: 24px 0 8px; font-size: 0.9em">
-            <a href="datenschutz.html">Datenschutzhinweise</a>
-        </footer>
+
         <!-- Main Application Script -->
         <script src="confetti.js"></script>
         <script src="index.js"></script>

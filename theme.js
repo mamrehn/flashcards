@@ -31,7 +31,9 @@
         updateToggleIcon(theme);
         var meta = document.querySelector('meta[name="theme-color"]');
         if (meta) {
-            meta.setAttribute('content', theme === DARK ? '#1e1e2e' : '#3498db');
+            // The browser bar continues the page colour (each mode has its own).
+            var page = getComputedStyle(document.documentElement).getPropertyValue('--mode-page');
+            if (page) meta.setAttribute('content', page.trim());
         }
     }
 
@@ -42,7 +44,6 @@
     function updateToggleIcon(theme) {
         var btn = document.querySelector('.theme-toggle');
         if (btn) {
-            btn.textContent = theme === DARK ? '\u2600\uFE0F' : '\uD83C\uDF19';
             btn.setAttribute(
                 'aria-label',
                 theme === DARK ? 'Zum hellen Modus wechseln' : 'Zum dunklen Modus wechseln'
@@ -73,6 +74,9 @@
         var btn = document.createElement('button');
         btn.className = 'theme-toggle';
         btn.type = 'button';
+        // Half filled circle: the same sign in both themes, the label says more.
+        btn.innerHTML =
+            '<svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"></path></svg>';
         btn.addEventListener('click', toggleTheme);
         // Pages with a header offer a slot so the toggle sits inside it instead
         // of floating over the header text (which it covered on phones).
