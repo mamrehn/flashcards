@@ -87,7 +87,7 @@
       "categories": [
         "Geografie"
       ],
-      "question": "Ordne die Städte den richtigen Regionen zu. (Berlin gehört zu beiden Regionen. New York gehört zu keiner.)",
+      "question": "Ordne die Städte den Regionen zu.",
       "pairs": [
         { "left": "Deutschland", "right": "Berlin" },
         { "left": "Europa", "right": "Berlin" },
