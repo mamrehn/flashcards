@@ -141,6 +141,29 @@ dd {
     display: none;
 }
 
+.sound-toggle {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.sound-toggle[aria-pressed='true'] {
+    color: var(--ink);
+}
+
+.sound-toggle:hover {
+    background-color: var(--mode-well);
+}
+
 /* ── A bar of level portions, shared by the round, the decks and the progress ─ */
 
 .level-bar {

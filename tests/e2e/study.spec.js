@@ -757,3 +757,82 @@ test('the theme button: automatisch, hell, dunkel, also while learning on a phon
     await button.click();
     await expectTheme('automatisch', 'light');
 });
+
+test('wrong-answer sound toggle defaults to off, persists, and plays only on score 0', async ({
+    device,
+}, testInfo) => {
+    const deck = testInfo.outputPath('sound-mc.json');
+    fs.writeFileSync(
+        deck,
+        JSON.stringify({
+            cards: [
+                {
+                    question: 'Welche sind Primzahlen?',
+                    options: ['2', '3', '4'],
+                    correct: [0, 1],
+                },
+                {
+                    question: 'Welche ist gerade?',
+                    options: ['1', '2'],
+                    correct: [1],
+                },
+            ],
+        })
+    );
+    const page = await device('cards', STATIC);
+    await page.addInitScript(() => {
+        window.__playedSrcs = [];
+        HTMLMediaElement.prototype.play = function () {
+            window.__playedSrcs.push(this.getAttribute('src') || this.src);
+            return Promise.resolve();
+        };
+    });
+    await page.goto('/cards.html');
+
+    const toggle = page.locator('#sound-toggle');
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    // Default off: answering wrong must not play audio
+    await page.setInputFiles('#file-input', deck);
+    await expect(page.locator('#options-container .option-item').first()).toBeVisible();
+    const firstQ = await page.locator('#question-text').textContent();
+    const wrongIdx = firstQ.includes('Primzahlen') ? '2' : '0';
+    await page.locator(`#options-container .option-item[data-index="${wrongIdx}"]`).click();
+    await page.click('#show-answer');
+    expect(await page.evaluate(() => window.__playedSrcs)).toEqual([]);
+
+    // Enable sound and reload: state persists
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await page.reload();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+    // Start deck again: partial answer (score > 0 && score < 1) must NOT play; score === 0 MUST play
+    await page.click('#start-selected-decks');
+    await expect(page.locator('#flip-card')).not.toHaveClass(/flipped/);
+    const q = await page.locator('#question-text').textContent();
+    if (q.includes('Primzahlen')) {
+        // Select only one of two right answers → partial credit
+        await page.locator('#options-container .option-item[data-index="0"]').click();
+        await page.click('#show-answer');
+        expect(await page.evaluate(() => window.__playedSrcs)).toEqual([]);
+        await page.click('#next-card');
+        await expect(page.locator('#flip-card')).not.toHaveClass(/flipped/);
+        // Second card: wrong answer → plays sound
+        await page.locator('#options-container .option-item[data-index="0"]').click();
+        await page.click('#show-answer');
+        expect(await page.evaluate(() => window.__playedSrcs)).toEqual(['audio/wrong.mp3']);
+    } else {
+        // First card is 'gerade': wrong answer → plays sound
+        await page.locator('#options-container .option-item[data-index="0"]').click();
+        await page.click('#show-answer');
+        expect(await page.evaluate(() => window.__playedSrcs)).toEqual(['audio/wrong.mp3']);
+        await page.click('#next-card');
+        await expect(page.locator('#flip-card')).not.toHaveClass(/flipped/);
+        // Second card is 'Primzahlen': partial credit → does not play again
+        await page.locator('#options-container .option-item[data-index="0"]').click();
+        await page.click('#show-answer');
+        expect(await page.evaluate(() => window.__playedSrcs)).toEqual(['audio/wrong.mp3']);
+    }
+});
