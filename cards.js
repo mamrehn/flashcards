@@ -213,6 +213,14 @@ let spacedRepetitionData = {};
  */
 let calibrationMode = true;
 
+const SOUND_KEY = 'flashcards-sound';
+const SOUND_ENABLED = 'enabled';
+const SOUND_DISABLED = 'disabled';
+const WRONG_SOUND_PATH = 'audio/wrong.mp3';
+
+let soundEnabled = false;
+let wrongAudio = null;
+
 /** @type {number|null} Confidence for the current card: 1=unsicher, 2=mittel, 3=sicher (null if unset) */
 let currentConfidence = null;
 
@@ -312,6 +320,7 @@ let calibrationCueEl;
 let sessionNoteEl;
 let feedbackProgressBtn;
 let bookViewImportLink;
+let soundToggleBtn;
 let matchingPairedSection = null;
 let matchingUnpairedSection = null;
 let matchingUnpairedLeftCol = null;
@@ -402,6 +411,7 @@ function initializeApp() {
     sessionNoteEl = document.querySelector('#session-note');
     feedbackProgressBtn = document.querySelector('#feedback-progress-btn');
     bookViewImportLink = document.querySelector('#book-view-import');
+    soundToggleBtn = document.querySelector('#sound-toggle');
     matchingContainer.addEventListener('keydown', (e) => {
         if (matchingDrag) return; // never re-render mid-drag (would break pointer capture)
         if (e.key === 'Escape' && (selectedLeftIndex !== null || selectedRightIndex !== null)) {
@@ -500,6 +510,10 @@ function initializeApp() {
         calibrationMode = calibrationModeCheckbox.checked;
         persistToStorage('calibrationMode', calibrationMode ? '1' : '0');
     });
+
+    soundEnabled = getSoundEnabled();
+    updateSoundToggle();
+    soundToggleBtn?.addEventListener('click', toggleSound);
     confidencePrompt.addEventListener('click', (e) => {
         const btn = e.target.closest('.confidence-btn');
         if (!btn) return;
@@ -5092,6 +5106,9 @@ function markAnswer(scoreOrBool, { fromRating = false } = {}) {
             deckStats[deckName].incorrect += 1 - score;
         }
     }
+    if (score === 0) {
+        playWrongSound();
+    }
 
     recordRound();
 
@@ -5219,11 +5236,79 @@ function stopKeyboardHint() {
     document.querySelector('.keyboard-hints-toggle')?.classList.remove('pulse');
 }
 
+/** @returns {boolean} */
+function getSoundEnabled() {
+    try {
+        return localStorage.getItem(SOUND_KEY) === SOUND_ENABLED;
+    } catch {
+        return false;
+    }
+}
+
+/** Update the sound toggle button's icon and accessibility attributes. */
+function updateSoundToggle() {
+    if (!soundToggleBtn) return;
+    soundToggleBtn.setAttribute('aria-pressed', String(soundEnabled));
+    soundToggleBtn.title = soundEnabled
+        ? 'Ton bei falscher Antwort: an'
+        : 'Ton bei falscher Antwort: aus';
+    soundToggleBtn.setAttribute(
+        'aria-label',
+        soundEnabled
+            ? 'Ton bei falscher Antwort ausschalten'
+            : 'Ton bei falscher Antwort einschalten'
+    );
+    if (globalThis.symbols) {
+        soundToggleBtn.replaceChildren(
+            globalThis.symbols.icon(soundEnabled ? 'sound' : 'soundOff', 22, 1.8)
+        );
+    }
+}
+
+/** Toggle the wrong-answer sound effect and persist the preference. */
+function toggleSound() {
+    soundEnabled = !soundEnabled;
+    persistToStorage(SOUND_KEY, soundEnabled ? SOUND_ENABLED : SOUND_DISABLED);
+    updateSoundToggle();
+    if (soundEnabled) {
+        getWrongAudio().load();
+    } else {
+        stopWrongSound();
+    }
+}
+
+/** @returns {HTMLAudioElement} */
+function getWrongAudio() {
+    if (!wrongAudio) {
+        wrongAudio = new Audio(WRONG_SOUND_PATH);
+        wrongAudio.preload = 'auto';
+    }
+    return wrongAudio;
+}
+
+/** Play the wrong-answer sound effect when enabled. */
+function playWrongSound() {
+    if (!soundEnabled) return;
+    const audio = getWrongAudio();
+    audio.currentTime = 0;
+    audio.play().catch((error) => {
+        console.warn('Audio playback failed:', error);
+    });
+}
+
+/** Stop any wrong-answer sound still playing. */
+function stopWrongSound() {
+    if (!wrongAudio) return;
+    wrongAudio.pause();
+    wrongAudio.currentTime = 0;
+}
+
 /** Abort the current pacing sequence (undo, restart, leaving the session). */
 function cancelPending() {
     for (const id of pendingTimers) clearTimeout(id);
     pendingTimers = [];
     stopKeyboardHint(); // a hint pulse belongs to the card it started on
+    stopWrongSound();
     advanceToken++;
     advancing = false;
 }
