@@ -178,30 +178,55 @@ function saveActiveSession(role, roomId, sessionId, extra = {}) {
 }
 
 /**
- * Last-submitted picks: keep them across reconnect so the player can still
- * see their own ballot on the reveal even if they were disconnected when the
- * server replayed `alreadySubmitted: true`.
- * @param roomId
- * @param questionKey
- * @param picks
+ * The running question and what is chosen so far, kept in this tab only. A
+ * phone that drops out or reloads finds its choice again, sent or not, and the
+ * result still knows which question it answers.
+ * @param {boolean} [isDone] - the result is out: asked again, it starts empty
  */
-function saveLastPicks(roomId, questionKey, picks) {
+function saveBallot(isDone = false) {
     try {
-        sessionStorage.setItem(PICKS_STORAGE_KEY, JSON.stringify({ roomId, questionKey, picks }));
+        sessionStorage.setItem(
+            PICKS_STORAGE_KEY,
+            JSON.stringify({
+                roomId: playerRoomCode,
+                question: playerCurrentQuestion,
+                meta: playerCurrentMeta,
+                isSent: playerHasSubmitted,
+                isDone,
+                picks: playerSelectedRanks.map((rawIdx) => [rawIdx, optionLabel(rawIdx)]),
+            })
+        );
     } catch {
         /* private mode */
     }
 }
-function loadLastPicks(roomId, questionKey) {
+
+/**
+ * @returns {{question: string, meta: object|null, isSent: boolean, isDone: boolean, picks: Array<[number, string]>}|null}
+ *   what this tab has kept from this room
+ */
+function loadBallot() {
     try {
-        const raw = sessionStorage.getItem(PICKS_STORAGE_KEY);
-        if (!raw) return null;
-        const p = JSON.parse(raw);
-        if (p && p.roomId === roomId && p.questionKey === questionKey) return p.picks;
-        return null;
+        const kept = JSON.parse(sessionStorage.getItem(PICKS_STORAGE_KEY) || 'null');
+        if (!kept || kept.roomId !== playerRoomCode || !Array.isArray(kept.picks)) return null;
+        return kept;
     } catch {
         return null;
     }
+}
+
+/**
+ * The kept choice, if it still belongs to the question on screen: the same
+ * question can be asked again with other people in the room.
+ * @returns {number[]} indices into the raw options
+ */
+function keptPicks() {
+    const kept = loadBallot();
+    if (!kept || kept.isDone || kept.question !== playerCurrentQuestion) return [];
+    const stillThere = kept.picks.every(
+        (pick) => Array.isArray(pick) && pick[1] !== '?' && optionLabel(pick[0]) === pick[1]
+    );
+    return stillThere ? kept.picks.map(([rawIdx]) => rawIdx) : [];
 }
 function clearLastPicks() {
     try {
@@ -330,7 +355,6 @@ let playerCurrentQuestion = ''; // raw question text
 let playerSelectedRanks = []; // indices into raw options
 let playerHasSubmitted = false;
 let playerTimerInterval = null;
-let playerCurrentQuestionKey = ''; // stable identifier for "this question"
 // True while the join form's first connect is in flight. A second tap (common
 // while the server wakes up) used to open a second socket = a second player
 // with the same name, i.e. a ghost voter and a duplicate candidate.
@@ -681,6 +705,12 @@ function attachHostWsHandlers(ws) {
             showMessage('Diese Umfrage wird jetzt in einem anderen Fenster geleitet.', 'info');
             return;
         }
+        if (!hostRoomId) {
+            // Closed before there was a room: nothing to reconnect to.
+            hardResetHost();
+            showMessage('Verbindung unterbrochen. Bitte starte die Umfrage noch einmal.', 'error');
+            return;
+        }
         reconnectHostWs();
     });
 
@@ -709,7 +739,7 @@ async function reconnectHostWs() {
     hostReconnecting = true;
     hostWsReconnectAttempts++;
     showMessage(
-        `Verbindung unterbrochen. Reconnect ${hostWsReconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}…`,
+        `Verbindung unterbrochen. Neuer Versuch ${hostWsReconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}…`,
         'info'
     );
     let connectedWs;
@@ -731,6 +761,11 @@ async function reconnectHostWs() {
     // close handler's reconnectHostWs() call would otherwise early-return
     // on the still-true guard and we'd stall.
     hostReconnecting = false;
+    if (hostSuppressReconnect || !hostRoomId) {
+        // Ended by the host while the connection was being made.
+        connectedWs.close();
+        return;
+    }
     attachHostWsHandlers(connectedWs);
     connectedWs.send(
         JSON.stringify({ type: 'reconnect_host', roomId: hostRoomId, sessionId: hostSessionId })
@@ -837,6 +872,19 @@ function scheduleDisconnectGraceEnd() {
 }
 
 /**
+ * @param {string} name
+ * @param {Set<string>} taken - labels already on the ballot
+ * @returns {string} the name, with " (2)", " (3)" … when it is taken
+ */
+function freeLabel(name, taken) {
+    const baseName = (name || 'Gast').trim() || 'Gast';
+    let label = baseName;
+    let n = 2;
+    while (taken.has(label)) label = `${baseName} (${n++})`;
+    return label;
+}
+
+/**
  * Append a name to the active `source: 'players'` poll's option list, both
  * locally (so the host's voting view shows it) and via `append_option` to the
  * server (which broadcasts to all connected players so they can rank the new
@@ -862,13 +910,7 @@ function appendPlayerToActivePoll(rawName, sessionId) {
         return;
     }
 
-    const taken = new Set(hostActivePoll.realOptions);
-    const baseName = (rawName || 'Gast').trim() || 'Gast';
-    let label = baseName;
-    let suffix = 2;
-    while (taken.has(label)) {
-        label = `${baseName} (${suffix++})`;
-    }
+    const label = freeLabel(rawName, new Set(hostActivePoll.realOptions));
 
     // Mirror the server-side ceiling (MAX_OPTIONS_PER_QUESTION = 250 incl.
     // the meta sentinel at slot 0). Beyond this the server would reject the
@@ -1148,13 +1190,21 @@ function handleHostMessage(msg) {
             break;
         }
         case 'quiz_terminated': {
-            showMessage('Die Umfrage ist beendet.', 'info');
+            showMessage(
+                'Die Umfrage ist beendet: Ein Raum bleibt höchstens zwei Stunden offen.',
+                'info'
+            );
             hardResetHost();
             break;
         }
         case 'error': {
             if (msg.code === 'RATE_LIMITED') break;
             showMessage(msg.message || 'Unbekannter Fehler', 'error');
+            if (!hostRoomId) {
+                // No room was opened: back to the start, not a lobby without a code.
+                hardResetHost();
+                break;
+            }
             // If the server rejected the start_question we just sent, the
             // host UI has already transitioned into "host-voting" with a
             // running timer — but no players will ever see the question.
@@ -1621,14 +1671,12 @@ function addComposerOption() {
  * @returns {Array<{label:string, sessionId:string}>}
  */
 function snapshotPlayerOptions() {
-    const taken = new Map();
+    const taken = new Set();
     const result = [];
     for (const [sid, p] of hostPlayers.entries()) {
         if (!p.isConnected) continue;
-        const baseName = (p.name || 'Gast').trim() || 'Gast';
-        const seen = taken.get(baseName) || 0;
-        const label = seen === 0 ? baseName : `${baseName} (${seen + 1})`;
-        taken.set(baseName, seen + 1);
+        const label = freeLabel(p.name, taken);
+        taken.add(label);
         result.push({ label, sessionId: sid });
         if (result.length >= MAX_REAL_OPTIONS) break;
     }
@@ -1655,6 +1703,12 @@ function collectRealOptions(source) {
         .slice(0, MAX_REAL_OPTIONS);
     if (labels.length < 2) {
         showMessage('Schreib mindestens zwei Antworten.', 'error');
+        return null;
+    }
+    const twice = labels.find((label, i) => labels.indexOf(label) !== i);
+    if (twice) {
+        // The votes for it would be split between the two.
+        showMessage(`Die Antwort „${twice}“ steht zweimal da.`, 'error');
         return null;
     }
     return labels.map((label) => ({ label, sessionId: null }));
@@ -1785,6 +1839,8 @@ function startVote() {
 
     hostWs.send(JSON.stringify(payload));
 
+    // Still off if the last vote was cut short while its ballots were collected.
+    dom.endVoteBtn.disabled = false;
     showStep(HOST_STEPS, 'host-voting');
     renderHostVotingView();
     startHostTimer(duration);
@@ -1848,10 +1904,11 @@ function renderHostVotingView() {
  */
 function refreshHostVotingProgress() {
     if (!hostActivePoll) return;
-    const connected = [...hostPlayers.values()].filter((p) => p.isConnected).length;
-    const submitted = hostVoters.size;
-    dom.hostAnswersCount.textContent = String(submitted);
-    dom.hostTotalPlayers.textContent = String(connected);
+    // Someone who voted and left still counts, else it reads "6 von 5".
+    const involved = new Set(hostVoters);
+    for (const [sid, p] of hostPlayers) if (p.isConnected) involved.add(sid);
+    dom.hostAnswersCount.textContent = String(hostVoters.size);
+    dom.hostTotalPlayers.textContent = String(involved.size);
 }
 
 /**
@@ -1947,7 +2004,7 @@ function onBallotsReceived(ballots) {
         hostWs.send(JSON.stringify(resultsPayload));
     } else {
         hostPendingResults = resultsPayload;
-        showMessage('Keine Verbindung — Ergebnisse werden nach Reconnect gesendet.', 'info');
+        showMessage('Keine Verbindung — Ergebnisse folgen nach dem Wiederverbinden.', 'info');
     }
 
     renderHostReveal(podium, validBallots.length);
@@ -2004,7 +2061,11 @@ function computeBordaPodium(poll, ballots) {
     // (3 entries); with [10,8,8,8] it's [1,2,2,2] (all 4 entries, since the
     // tied trio all carry rank 2 ≤ 3).
     if (poll.revealCount === 'all') return ranked;
-    return ranked.filter((e) => e.rank <= poll.revealCount);
+    // Nobody is put on the board with 0 votes: after a clear winner the whole
+    // rest of the class shared "place 2". For typed answers a 0 is information,
+    // as long as anyone voted at all.
+    const zeroIsShown = poll.source === 'fixed' && ballots.length > 0;
+    return ranked.filter((e) => e.rank <= poll.revealCount && (e.points > 0 || zeroIsShown));
 }
 
 /**
@@ -2047,6 +2108,10 @@ function fillResultList(list, entries, { single, unit }) {
     const turns = Math.min(entries.length, 8);
     list.classList.toggle('single-result', single);
     list.toggleAttribute('data-many', entries.length > 5);
+    if (entries.length === 0) {
+        list.replaceChildren(make('li', 'no-votes', 'Es wurde nicht abgestimmt.'));
+        return;
+    }
     list.replaceChildren(
         ...entries.map((entry, i) => {
             const li = make('li', `rank-${entry.rank}`);
@@ -2330,7 +2395,7 @@ async function reconnectPlayerWs() {
     playerReconnecting = true;
     playerWsReconnectAttempts++;
     showMessage(
-        `Verbindung unterbrochen. Reconnect ${playerWsReconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}…`,
+        `Verbindung unterbrochen. Neuer Versuch ${playerWsReconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}…`,
         'info'
     );
     let connectedWs;
@@ -2344,8 +2409,13 @@ async function reconnectPlayerWs() {
         setTimeout(reconnectPlayerWs, delay);
         return;
     }
-    attachPlayerWsHandlers(connectedWs);
     playerReconnecting = false;
+    if (playerSuppressReconnect || !playerRoomCode) {
+        // Left the room while the connection was being made.
+        connectedWs.close();
+        return;
+    }
+    attachPlayerWsHandlers(connectedWs);
     const joinPayload = {
         type: 'join',
         roomCode: playerRoomCode,
@@ -2493,17 +2563,14 @@ function onQuestionReceived(msg) {
     playerOptionIndexBase = 1;
     playerDisplayOptions = options.slice(1);
     playerCurrentQuestion = msg.question || '';
-    playerCurrentQuestionKey = `${playerRoomCode}|${msg.index || 0}|${playerCurrentQuestion.slice(0, 64)}`;
-
-    if (msg.alreadySubmitted) {
-        playerHasSubmitted = true;
-        playerSelectedRanks = loadLastPicks(playerRoomCode, playerCurrentQuestionKey) || [];
+    playerSelectedRanks = keptPicks();
+    playerHasSubmitted = msg.alreadySubmitted === true;
+    saveBallot();
+    if (playerHasSubmitted) {
         renderSubmittedView();
         return;
     }
 
-    playerHasSubmitted = false;
-    playerSelectedRanks = [];
     renderVoteView();
     // duration 0 = untimed poll (server sends remaining: null).
     let remaining = 0;
@@ -2575,6 +2642,7 @@ function renderRankPicker() {
                 if (picked) playerSelectedRanks.splice(place, 1);
                 else if (cap === 1) playerSelectedRanks = [rawIdx];
                 else playerSelectedRanks.push(rawIdx);
+                saveBallot();
                 renderRankPicker();
             });
             return btn;
@@ -2634,7 +2702,7 @@ function submitVote() {
         })
     );
     playerHasSubmitted = true;
-    saveLastPicks(playerRoomCode, playerCurrentQuestionKey, [...playerSelectedRanks]);
+    saveBallot();
     renderSubmittedView();
     stopPlayerTimer();
 }
@@ -2653,6 +2721,19 @@ function renderSubmittedView() {
 function onResultReceived(msg) {
     stopPlayerTimer();
     showStep(PLAYER_STEPS, 'player-reveal');
+    const kept = loadBallot();
+    if (!playerCurrentMeta && kept) {
+        // Reloaded on the result: the server sends the places, not the question.
+        playerCurrentMeta = kept.meta;
+        playerCurrentQuestion = kept.question;
+        playerDisplayOptions = [];
+        for (const [rawIdx, label] of kept.picks) {
+            playerDisplayOptions[rawIdx - playerOptionIndexBase] = label;
+        }
+        playerSelectedRanks = kept.picks.map(([rawIdx]) => rawIdx);
+        playerHasSubmitted = kept.isSent === true;
+    }
+    saveBallot(true);
     dom.playerRevealQuestion.textContent = playerCurrentQuestion;
     const leaderboard = Array.isArray(msg.leaderboard) ? msg.leaderboard : [];
     // The server's whitelist drops anything beyond {name, score} on each entry,
@@ -2667,7 +2748,7 @@ function onResultReceived(msg) {
         single: playerCurrentMeta?.revealCount === 1,
         unit: countedUnit(playerCurrentMeta?.picksPerVoter),
     });
-    renderPicksEcho(dom.playerPicksEcho, playerSelectedRanks);
+    renderPicksEcho(dom.playerPicksEcho, playerHasSubmitted ? playerSelectedRanks : []);
 }
 
 /**

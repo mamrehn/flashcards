@@ -7,6 +7,8 @@
 
 const { test, expect } = require('./fixtures');
 
+/* global playerWs, hostWs -- poll.js, inside page.evaluate */
+
 /**
  * @param {(label: string) => Promise<import('@playwright/test').Page>} device
  * @returns {Promise<{host: import('@playwright/test').Page, code: string}>}
@@ -35,6 +37,7 @@ async function joinPoll(device, code, name, label = name) {
     return page;
 }
 
+const pick = (page, name) => page.locator('#rank-options button', { hasText: name });
 const chips = (host) => host.locator('#players-list .player-chip');
 const loggedInAs = (page, name) =>
     expect(page.locator('#player-name-display')).toHaveText(`Du bist drin, ${name}!`);
@@ -249,4 +252,115 @@ test('two favourites: the order counts, a tap takes a place back, the own vote s
     await expect(own.locator('ol')).toBeHidden();
     await own.locator('summary').click();
     await expect(own.locator('li')).toHaveText(['Kletterhalle', 'Tiergarten']);
+});
+
+test('a dropped phone keeps its choice, and nobody is shown with 0 votes', async ({ device }) => {
+    const { host, code } = await hostPoll(device);
+    const voters = [];
+    for (const name of ['Anna', 'Ben', 'Cara', 'Dora']) {
+        const page = await joinPoll(device, code, name);
+        await loggedInAs(page, name);
+        voters.push(page);
+    }
+    await host.click('#show-composer-btn');
+    await host.fill('#composer-question', 'Wer soll Klassensprecher werden?');
+    await host.check('#composer-untimed');
+    await host.click('#start-vote-btn');
+    const [anna, ben, ...others] = voters;
+
+    await test.step('chosen but not sent: still chosen after a drop and after a reload', async () => {
+        await pick(anna, 'Cara').click();
+        await pick(ben, 'Cara').click();
+        await anna.evaluate(() => {
+            document.querySelector('#rank-options .choice').dataset.beforeDrop = '';
+            playerWs.close();
+        });
+        // Drawn anew: the server has sent the question again.
+        await expect(anna.locator('[data-before-drop]')).toHaveCount(0);
+        await expect(pick(anna, 'Cara')).toHaveAttribute('aria-pressed', 'true');
+        await ben.reload();
+        await expect(pick(ben, 'Cara')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    for (const page of others) await pick(page, 'Cara').click();
+    for (const page of voters) await page.click('#submit-vote-btn');
+    for (const list of ['#host-podium-list', '#player-podium-list']) {
+        const page = list.startsWith('#host') ? host : anna;
+        await expect(page.locator(`${list} .podium-name`)).toHaveText(['Cara']);
+    }
+
+    await test.step('a reload on the result keeps the question and counts votes', async () => {
+        await ben.reload();
+        await expect(ben.locator('#player-reveal-question')).toHaveText(
+            'Wer soll Klassensprecher werden?'
+        );
+        await expect(ben.locator('#player-podium-list li')).toContainText('4 Stimmen');
+        await ben.locator('#player-picks-echo summary').click();
+        await expect(ben.locator('#player-picks-echo li')).toHaveText(['Cara']);
+    });
+
+    await test.step('the same question again starts empty', async () => {
+        await host.click('#next-question-btn');
+        await host.fill('#composer-question', 'Wer soll Klassensprecher werden?');
+        await host.click('#start-vote-btn');
+        for (const page of [anna, ben]) {
+            await expect(page.locator('#player-vote')).toBeVisible();
+            await expect(page.locator('#rank-options .picked')).toHaveCount(0);
+        }
+    });
+});
+
+test('a relay restart while the votes are collected does not block the next vote', async ({
+    device,
+    relay,
+}) => {
+    const { host, code } = await hostPoll(device);
+    const voters = [];
+    for (const name of ['Anna', 'Ben']) {
+        const page = await joinPoll(device, code, name);
+        await loggedInAs(page, name);
+        voters.push(page);
+    }
+    const start = async () => {
+        await host.fill('#composer-question', 'Wohin geht der Ausflug?');
+        await host.check('#composer-untimed');
+        await host.click('#start-vote-btn');
+    };
+    await host.click('#show-composer-btn');
+    await start();
+    // The answer to the request for the ballots gets lost in the restart.
+    await host.evaluate(() => {
+        hostWs.send = () => {};
+        document.querySelector('#end-vote-btn').click();
+    });
+    await relay.restart();
+    await expect(host.locator('#host-composer')).toBeVisible({ timeout: 30_000 });
+    await expect(chips(host).and(host.locator(':not(.disconnected)'))).toHaveCount(2, {
+        timeout: 30_000,
+    });
+    await start();
+    await expect(voters[0].locator('#player-vote')).toBeVisible();
+    await expect(host.locator('#end-vote-btn')).toBeEnabled();
+});
+
+test('nobody voted: said in one line, not everyone in first place', async ({ device }) => {
+    const { host, code } = await hostPoll(device);
+    for (const name of ['Anna', 'Ben']) await loggedInAs(await joinPoll(device, code, name), name);
+    await host.click('#show-composer-btn');
+    await host.fill('#composer-question', 'Wer soll Klassensprecher werden?');
+    await host.click('#start-vote-btn');
+    await host.click('#end-vote-btn');
+    await expect(host.locator('#host-podium-list li')).toHaveText(['Es wurde nicht abgestimmt.']);
+});
+
+test('the same answer twice is refused: its votes would be split', async ({ device }) => {
+    const { host } = await hostPoll(device);
+    await host.click('#show-composer-btn');
+    await host.fill('#composer-question', 'Wohin geht der Wandertag?');
+    await host.getByText('Eigene Antworten').click();
+    await host.locator('#composer-options input').nth(0).fill('Altstadt');
+    await host.locator('#composer-options input').nth(1).fill('Altstadt ');
+    await host.click('#start-vote-btn');
+    await expect(host.locator('#toast-notification')).toContainText('steht zweimal da');
+    await expect(host.locator('#host-composer')).toBeVisible();
 });
