@@ -737,6 +737,8 @@ document.addEventListener('DOMContentLoaded', () => {
         showView('role-selection');
     }
 
+    showKeptNotice();
+
     // Reconnect WebSocket when tab becomes visible again. Also fire an
     // immediate keepalive on any still-open socket: setInterval-based timers
     // are throttled in backgrounded tabs (commonly clamped to 1/min), so a
@@ -2827,8 +2829,11 @@ async function initializeHostFeatures(reconnectInfo) {
                             !!p.hasAnswered &&
                             Array.isArray(p.currentAnswer);
                         if (existing) {
+                            // The score stays: it is counted here, and the
+                            // server only has the one of the last results sent.
+                            // Taking that one cost everyone a round that had
+                            // ended during the outage.
                             existing.isConnected = p.isConnected;
-                            existing.score = p.score;
                             if (p.avatar) existing.avatar = p.avatar;
                             if (restoreAnswer && !existing.hasAnswered) {
                                 existing.hasAnswered = true;
@@ -2851,7 +2856,8 @@ async function initializeHostFeatures(reconnectInfo) {
                     }
                 }
                 if (msg.musicTally) hostMusicVoteTally = msg.musicTally;
-                hostMusicLocked = !!msg.musicLocked;
+                // A restored room knows nothing of a vote that is already closed.
+                hostMusicLocked = hostMusicLocked || !!msg.musicLocked;
                 if (msg.musicWinner) {
                     hostMusicWinner = msg.musicWinner;
                     if (hostMusicLocked && hostMusicEngine) {
@@ -2999,7 +3005,6 @@ async function initializeHostFeatures(reconnectInfo) {
                 const reconnectedAvatar = typeof msg.avatar === 'string' ? msg.avatar : '';
                 if (quizState.players[msg.sessionId]) {
                     quizState.players[msg.sessionId].isConnected = true;
-                    quizState.players[msg.sessionId].score = msg.score;
                     quizState.players[msg.sessionId].name = reconnectedName;
                     if (reconnectedAvatar) {
                         quizState.players[msg.sessionId].avatar = reconnectedAvatar;
@@ -3025,40 +3030,24 @@ async function initializeHostFeatures(reconnectInfo) {
             }
 
             case 'quiz_terminated': {
-                // Server-side termination (SIGTERM during fly.io redeploy, or
-                // a stale-room expiry that the host happens to still be
-                // attached to). Without this case the host UI would sit on a
-                // stale room while the auto-reconnect loop burns through its
-                // budget against a server that's gone.
-                showMessage('Sitzung wurde beendet.', 'info');
+                // The room has reached its age limit. The final board may stay
+                // for as long as it is needed; its button starts a new quiz.
                 hostSuppressReconnect = true;
                 clearActiveSession();
                 if (hostMusicEngine) hostMusicEngine.stop();
-                if (hostTimerInterval) {
-                    clearInterval(hostTimerInterval);
-                    hostTimerInterval = null;
-                }
-                if (hostEndQuestionTimeout) {
-                    clearTimeout(hostEndQuestionTimeout);
-                    hostEndQuestionTimeout = null;
-                }
                 hostHeartbeat = stopHeartbeat(hostHeartbeat);
-                if (hostWs) {
-                    try {
-                        hostWs.close();
-                    } catch {
-                        /* ignore */
-                    }
-                }
-                hostWs = null;
                 hostRoomId = null;
                 hostSessionId = null;
-                hostGlobalQuizState = null;
-                hostPendingQuestion = null;
-                hostPendingResults = null;
-                isHostInitialized = false;
-                document.querySelector('#role-selection').classList.remove('hidden');
-                showView('role-selection');
+                hostWs?.close();
+                hostWs = null;
+                const isOver = [hostResults, hostTopics].some(
+                    (el) => !el.classList.contains('hidden')
+                );
+                if (isOver) break;
+                // Start afresh like "Neues Quiz hosten": the listeners here
+                // belong to this game and would be bound a second time.
+                keepNotice('Das Quiz ist beendet: Ein Raum bleibt höchstens zwei Stunden offen.');
+                globalThis.location.reload();
                 break;
             }
 
@@ -3263,7 +3252,7 @@ async function initializeHostFeatures(reconnectInfo) {
         hostReconnecting = true;
         hostWsReconnectAttempts++;
         showMessage(
-            `Verbindung unterbrochen. Reconnect ${hostWsReconnectAttempts}/${HOST_MAX_RECONNECT_ATTEMPTS}…`,
+            `Verbindung unterbrochen. Neuer Versuch ${hostWsReconnectAttempts}/${HOST_MAX_RECONNECT_ATTEMPTS}…`,
             'info'
         );
         let ws;
@@ -3895,7 +3884,7 @@ async function initializeHostFeatures(reconnectInfo) {
 
         if (!hostWs || hostWs.readyState !== WebSocket.OPEN) {
             showMessage(
-                'Keine Verbindung zum Server. Frage wird nach Reconnect gesendet.',
+                'Keine Verbindung zum Server. Die Frage kommt nach dem Wiederverbinden.',
                 'error'
             );
             hostPendingQuestion = questionPayload;
@@ -4438,7 +4427,11 @@ function savePlayerSession(roomId, playerId, playerName) {
         playerName: playerName,
         timestamp: Date.now(),
     };
-    localStorage.setItem(getPlayerStorageKey(roomId), JSON.stringify(sessionData));
+    try {
+        localStorage.setItem(getPlayerStorageKey(roomId), JSON.stringify(sessionData));
+    } catch {
+        /* private mode or full: playing works, only a reload loses the seat */
+    }
 }
 
 /**
@@ -4448,10 +4441,9 @@ function savePlayerSession(roomId, playerId, playerName) {
  */
 function getPlayerSession(roomId) {
     const key = getPlayerStorageKey(roomId);
-    const data = localStorage.getItem(key);
-    if (!data) return null;
-
     try {
+        const data = localStorage.getItem(key);
+        if (!data) return null;
         const sessionData = JSON.parse(data);
         const SESSION_EXPIRY_MS = 24 * 60 * 60 * 1000;
         if (Date.now() - sessionData.timestamp > SESSION_EXPIRY_MS) {
@@ -4460,7 +4452,7 @@ function getPlayerSession(roomId) {
         }
         return sessionData;
     } catch {
-        localStorage.removeItem(key);
+        // Unreadable, or no storage at all: join as someone new.
         return null;
     }
 }
@@ -4490,6 +4482,29 @@ function clearActiveSession() {
     const rPlayer = document.querySelector('#reconnect-player-btn');
     if (rHost) rHost.classList.add('hidden');
     if (rPlayer) rPlayer.classList.add('hidden');
+}
+
+// Said once after the next load of this tab.
+const NOTICE_KEY = 'quiz_notice';
+
+/** @param {string} text */
+function keepNotice(text) {
+    try {
+        sessionStorage.setItem(NOTICE_KEY, text);
+    } catch {
+        /* private mode: the start page comes without a word */
+    }
+}
+
+/** Show what was kept before the page was loaded anew. */
+function showKeptNotice() {
+    try {
+        const text = sessionStorage.getItem(NOTICE_KEY);
+        sessionStorage.removeItem(NOTICE_KEY);
+        if (text) showMessage(text, 'info');
+    } catch {
+        /* private mode */
+    }
 }
 
 const HISTORY_KEY = 'quiz_player_history';
@@ -5197,7 +5212,7 @@ function initializePlayerFeatures(reconnectInfo) {
          */
         function announceReconnect() {
             playerWsReconnectAttempts++;
-            const msg = `Verbindung unterbrochen. Reconnect ${playerWsReconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}…`;
+            const msg = `Verbindung unterbrochen. Neuer Versuch ${playerWsReconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}…`;
             waitingMessage.textContent = msg;
             showMessage(msg, 'info');
         }
@@ -5236,6 +5251,14 @@ function initializePlayerFeatures(reconnectInfo) {
                 setTimeout(connectPlayerWs, delay);
                 return;
             }
+            if (playerSuppressReconnect || playerRoomId !== roomCode) {
+                // Left meanwhile, perhaps for another room, whose own attempt
+                // was turned away because this one was still running.
+                playerReconnecting = false;
+                ws.close();
+                if (playerConnectFn && playerConnectFn !== connectPlayerWs) playerConnectFn();
+                return;
+            }
             playerWs = ws;
             logger.log('Player WebSocket connected');
             playerHeartbeat = stopHeartbeat(playerHeartbeat);
@@ -5270,7 +5293,9 @@ function initializePlayerFeatures(reconnectInfo) {
                     return;
                 }
                 if (playerSuppressReconnect) return;
-                if (!playerRoomId || !playerCurrentId) return;
+                // Also without an id: a connection that dies before the server
+                // has answered the join left the phone waiting forever.
+                if (!playerRoomId) return;
                 announceReconnect();
                 const delay = reconnectBackoffMs(playerWsReconnectAttempts);
                 setTimeout(connectPlayerWs, delay);
@@ -5828,6 +5853,13 @@ function initializePlayerFeatures(reconnectInfo) {
             playerWs = null;
         }
         playerConnectFn = null;
+        playerHeartbeat = stopHeartbeat(playerHeartbeat);
+        // Running on, it would send an answer to a room that is gone.
+        if (playerTimerInterval) clearInterval(playerTimerInterval);
+        playerTimerInterval = null;
+        playerLobbyCategories = [];
+        playerVote = null;
+        playerLobbyMusicLocked = false;
 
         playerScore = 0;
         playerHistory = [];

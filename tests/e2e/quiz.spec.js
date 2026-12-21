@@ -9,6 +9,8 @@
 const path = require('node:path');
 const { test, expect } = require('./fixtures');
 
+/* global hostWs, hostGlobalQuizState, playerWs, playerTimerInterval, playerHeartbeat -- quiz.js, inside page.evaluate */
+
 const DECK = path.join(__dirname, 'data', 'quiz-two-questions.json');
 const CODE_DECK = path.join(__dirname, 'data', 'quiz-code-question.json');
 const MATCHING_DECK = path.join(__dirname, 'data', 'quiz-matching-question.json');
@@ -517,4 +519,85 @@ test('the question screen shows only what is needed to answer; the topic screen 
     for (const page of [host, mia]) {
         await expect(page.getByText(/Doppelte/).locator('visible=true')).toHaveCount(0);
     }
+});
+
+test('a round that ends while the host is offline still counts for everyone', async ({
+    device,
+}) => {
+    const { host, code } = await hostQuiz(device);
+    const mia = await joinQuiz(device, code, 'Mia');
+    const ben = await joinQuiz(device, code, 'Ben');
+    await host.click('#start-questions-btn');
+    // Right in either question of the deck, whichever comes first.
+    const right = mia.locator('.option-btn', { hasText: /^\S?\s*(?:2|7|Jupiter|Saturn)$/ });
+    await expect(right).toHaveCount(2);
+    await right.first().click();
+    await mia.click('#submit-answer-btn');
+    await expect(host.locator('#answers-count')).toHaveText('1');
+
+    // The last answer gets through, the results cannot leave any more.
+    await host.evaluate(() => {
+        Object.defineProperty(hostWs, 'readyState', { get: () => WebSocket.CLOSED });
+    });
+    await answer(ben);
+    await expect(host.locator('#show-standings-btn')).toBeVisible();
+    const scores = () =>
+        host.evaluate(() => Object.values(hostGlobalQuizState.players).map((p) => p.score));
+    const earned = await scores();
+    expect(earned.some((score) => score > 0)).toBe(true);
+    await expect(mia.locator('#player-result')).toBeHidden();
+
+    await host.evaluate(() => hostWs.close());
+    for (const page of [mia, ben]) await expect(page.locator('#player-result')).toBeVisible();
+    expect(await scores()).toEqual(earned);
+});
+
+test('a connection lost before the server has answered the join is tried again', async ({
+    device,
+}) => {
+    const { host, code } = await hostQuiz(device);
+    const mia = await device('Mia');
+    await mia.goto(`/quiz.html?host=${code}`);
+    await mia.evaluate(() => {
+        const send = WebSocket.prototype.send;
+        WebSocket.prototype.send = function () {
+            WebSocket.prototype.send = send;
+            this.close();
+        };
+    });
+    await mia.fill('#player-name-input', 'Mia');
+    await mia.click('#join-btn');
+    await expect(mia.locator('#lobby-welcome-title')).toHaveText('Du bist drin, Mia!');
+    await expect(host.locator('#players-list .player-name')).toHaveText(['Mia']);
+});
+
+test('leaving during a question: its countdown does not run on', async ({ device }) => {
+    const { host, code } = await hostQuiz(device);
+    const mia = await joinQuiz(device, code, 'Mia');
+    await host.click('#start-questions-btn');
+    await expect(mia.locator('#player-question')).toBeVisible();
+    await host.evaluate(() => hostWs.send(JSON.stringify({ type: 'terminate' })));
+    await expect(mia.locator('#player-btn')).toBeVisible();
+    expect(await mia.evaluate(() => [playerWs, playerTimerInterval, playerHeartbeat])).toEqual([
+        null,
+        null,
+        null,
+    ]);
+});
+
+test('an expired room sends the host back to a start page that works', async ({ device }) => {
+    const { host } = await hostQuiz(device);
+    await Promise.all([
+        host.waitForEvent('load'),
+        host.evaluate(() =>
+            hostWs.dispatchEvent(
+                new MessageEvent('message', { data: JSON.stringify({ type: 'quiz_terminated' }) })
+            )
+        ),
+    ]);
+    await expect(host.locator('#toast-notification')).toContainText('zwei Stunden');
+    await host.click('#host-btn');
+    // Set up twice, every button would do its work twice.
+    await openRoom(host);
+    await expect(host.locator('#questions-container .question-item')).toHaveCount(2);
 });
