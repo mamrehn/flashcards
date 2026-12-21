@@ -83,6 +83,11 @@ const filterState = {
     facets: new Map(),
 };
 
+/** Filter groups the user has opened or closed: axis key → open. */
+const facetsOpen = new Map();
+
+const PAGE_TITLE = document.title;
+
 document.addEventListener('DOMContentLoaded', init);
 
 /**
@@ -190,6 +195,7 @@ function routeFromURL() {
  *
  */
 function showGrid() {
+    document.title = PAGE_TITLE;
     els.detail.classList.add('hidden');
     els.gridContainer.classList.remove('hidden');
     applyFiltersToUI();
@@ -298,6 +304,10 @@ function sortFacetValues(key, values) {
  *
  */
 function renderFacets() {
+    // Every tap draws the panel anew: the keyboard stays on the same box.
+    const focused = els.facets.contains(document.activeElement)
+        ? document.activeElement.dataset.facet
+        : undefined;
     els.facets.innerHTML = '';
     let anyAxis = false;
     for (const def of FACET_DEFS) {
@@ -318,6 +328,7 @@ function renderFacets() {
         empty.textContent = 'Keine Filter verfügbar.';
         els.facets.append(empty);
     }
+    if (focused) els.facets.querySelector(`[data-facet="${CSS.escape(focused)}"]`)?.focus();
 }
 
 /**
@@ -329,13 +340,17 @@ function renderFacets() {
 function buildFacetGroup(def, counts, selected) {
     const group = document.createElement('details');
     group.className = 'facet-group';
-    // Default-open unless explicitly opted out; selected axes always
-    // open so the user can see (and unselect) what's narrowing.
-    group.open = def.defaultOpen !== false || (selected && selected.size > 0);
+    // As the user left it. Before that: open unless opted out, and an axis
+    // with a selection is open so it can be seen (and unselected).
+    group.open =
+        facetsOpen.get(def.key) ??
+        (def.defaultOpen !== false || Boolean(selected && selected.size > 0));
 
     const summary = document.createElement('summary');
     summary.className = 'facet-summary';
     summary.textContent = def.label;
+    // The click comes before the change of state.
+    summary.addEventListener('click', () => facetsOpen.set(def.key, !group.open));
     group.append(summary);
 
     const list = document.createElement('div');
@@ -368,6 +383,7 @@ function buildFacetOption(key, value, count, selected) {
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = Boolean(selected && selected.has(value));
+    cb.dataset.facet = `${key}: ${value}`;
     cb.addEventListener('change', () => toggleFacet(key, value, cb.checked));
     opt.append(cb);
 
@@ -752,6 +768,7 @@ function showDetail(deckId) {
 
     els.gridContainer.classList.add('hidden');
     els.detail.classList.remove('hidden');
+    document.title = `${deck.title} – ${PAGE_TITLE}`;
 
     renderDetail(deck, importStatus(deck, readLibraryMeta(), readSavedDeckIndex()));
 }

@@ -210,6 +210,27 @@ test('a library import shows up as imported and stays selected after a reload', 
     await expect(page.locator('.status-pill')).toHaveCount(0);
 });
 
+test('library filters: the keyboard stays on the box, opened groups stay open', async ({
+    device,
+}) => {
+    const page = await device('library', STATIC);
+    await page.goto('/library.html');
+    await page.click('#facets-toggle');
+    const topics = page.locator('.facet-group', { hasText: 'Themen' });
+    await topics.locator('summary').click();
+    const box = page.locator('.facet-option input').first();
+    await box.focus();
+    await page.keyboard.press('Space');
+    await expect(box).toBeChecked();
+    await expect(box).toBeFocused();
+    await expect(topics).toHaveAttribute('open', '');
+
+    await page.locator('.deck-card-link').first().click();
+    await expect(page).toHaveTitle(/ – Lernkarten-Bibliothek$/);
+    await page.goBack();
+    await expect(page).toHaveTitle('Lernkarten-Bibliothek');
+});
+
 test('matching: a used statement leaves its column, a reusable term stays', async ({
     device,
 }, testInfo) => {
