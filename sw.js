@@ -13,7 +13,10 @@ const SW_DEBUG =
 // eslint-disable-next-line no-console
 const swLog = SW_DEBUG ? console.log.bind(console) : () => {};
 
-const CACHE_NAME = 'flashcards-v11';
+// The browser keeps one storage per origin, and other projects on the same
+// github.io address have their own caches there: only ours are cleaned up.
+const CACHE_PREFIX = 'flashcards-';
+const CACHE_NAME = `${CACHE_PREFIX}v12`;
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -82,6 +85,9 @@ self.addEventListener('install', (event) => {
             })
             .catch((error) => {
                 console.error('[Service Worker] Installation failed:', error);
+                // A half-filled cache must not replace the working one: the
+                // browser keeps the old worker and tries again later.
+                throw error;
             })
     );
 });
@@ -95,7 +101,7 @@ self.addEventListener('activate', (event) => {
             .then((cacheNames) => {
                 return Promise.all(
                     cacheNames.map((cacheName) => {
-                        if (cacheName !== CACHE_NAME) {
+                        if (cacheName.startsWith(CACHE_PREFIX) && cacheName !== CACHE_NAME) {
                             swLog('[Service Worker] Deleting old cache:', cacheName);
                             return caches.delete(cacheName);
                         }
@@ -148,6 +154,7 @@ self.addEventListener('fetch', (event) => {
         caches.open(CACHE_NAME).then((cache) => {
             return cache.match(event.request, matchOptions).then((cachedResponse) => {
                 // Start network fetch in parallel
+                let cacheWrite = Promise.resolve();
                 const networkFetch = fetch(event.request)
                     .then((networkResponse) => {
                         // Only cache complete successful responses (a 206
@@ -159,7 +166,7 @@ self.addEventListener('fetch', (event) => {
                             // served without that header — or with an unchanged
                             // one despite new content — could be served stale
                             // forever until the cache name was bumped.
-                            cache.put(cacheKey, networkResponse.clone()).catch(logCacheWriteError);
+                            cacheWrite = storeFresh(cache, cacheKey, networkResponse.clone());
 
                             // Best-effort "update available" signal for the
                             // in-app reload toast: only fire when we can prove
@@ -185,12 +192,42 @@ self.addEventListener('fetch', (event) => {
                         return Response.error();
                     });
 
+                // Keep the worker alive until the fresh copy is stored: after
+                // the cached answer the browser may stop it at any time.
+                event.waitUntil(networkFetch.then(() => cacheWrite));
+
                 // Return cached version immediately, or wait for network
                 return cachedResponse || networkFetch;
             });
         })
     );
 });
+
+/**
+ * @param {Cache} cache
+ * @param {string|Request} cacheKey
+ * @param {Response} response
+ */
+async function storeFresh(cache, cacheKey, response) {
+    try {
+        await cache.put(cacheKey, response);
+        await dropOlderDeckVersions(cache, new URL(response.url));
+    } catch (error) {
+        logCacheWriteError(error);
+    }
+}
+
+/**
+ * A deck is fetched as `<deck>.zip?v=<version>`; the versions before it are
+ * never asked for again and only fill the storage.
+ * @param {Cache} cache
+ * @param {URL} url - of the response just stored
+ */
+async function dropOlderDeckVersions(cache, url) {
+    if (!url.searchParams.has('v')) return;
+    const versions = await cache.keys(url.href, { ignoreSearch: true });
+    await Promise.all(versions.filter((r) => r.url !== url.href).map((r) => cache.delete(r)));
+}
 
 /**
  * Quota exceeded or similar — serving the response still works.
