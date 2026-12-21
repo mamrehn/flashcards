@@ -2645,6 +2645,11 @@ body:has(#feedback:not(.hidden)) .container {
     font-weight: 700;
 }
 
+.book-pair-none {
+    font-weight: 400;
+    color: var(--text-muted);
+}
+
 .book-section-separator {
     margin-top: 8px;
     padding: 14px 0 8px;

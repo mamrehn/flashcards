@@ -144,6 +144,24 @@ test('the service worker precaches the self-hosted libraries', async ({ device }
         .toBe(true);
 });
 
+test('a new service worker clears its own old caches, not those of other projects', async ({
+    device,
+}) => {
+    const page = await device('offline', STATIC);
+    await page.goto('/library.html');
+    await page.evaluate(async () => {
+        const registration = await navigator.serviceWorker.getRegistration();
+        await registration?.unregister();
+        await caches.open('anderes-projekt-v1');
+        await caches.open('flashcards-v1');
+        await navigator.serviceWorker.register('./sw.js');
+    });
+    await expect
+        .poll(() => page.evaluate(() => caches.keys()))
+        .toEqual(expect.not.arrayContaining(['flashcards-v1']));
+    expect(await page.evaluate(() => caches.keys())).toContain('anderes-projekt-v1');
+});
+
 test('a library import shows up as imported and stays selected after a reload', async ({
     device,
 }) => {
@@ -756,4 +774,153 @@ test('the theme button: automatisch, hell, dunkel, also while learning on a phon
     await expectTheme('dunkel', 'dark');
     await button.click();
     await expectTheme('automatisch', 'light');
+});
+
+test('"Karten verwalten": a second round shows its cards too', async ({ device }, testInfo) => {
+    const deck = testInfo.outputPath('one-card.json');
+    fs.writeFileSync(
+        deck,
+        JSON.stringify({
+            cards: [{ question: 'Was ist 1 Byte?', options: ['8 Bit', '4 Bit'], correct: [0] }],
+        })
+    );
+    const page = await device('cards', STATIC);
+    await page.goto('/cards.html');
+    await page.setInputFiles('#file-input', deck);
+    const option = page.locator('#options-container .option-item', { hasText: '4 Bit' });
+    const answer = async () => {
+        await option.click();
+        await page.click('#show-answer');
+        await page.click('#next-card');
+        await expect(page.locator('#feedback')).toBeVisible();
+    };
+    await answer();
+    await page.click('#feedback-progress-btn');
+    await page.locator('.hub-tab[data-tab="manage"]').click();
+    for (const round of [1, 2]) {
+        await test.step(`round ${round}`, async () => {
+            await page.click('#select-all-buckets');
+            await page.click('#start-selected-buckets');
+            await answer();
+            await page.click('#return-to-sr-btn');
+        });
+    }
+});
+
+test('undo on a turned card that is not rated yet leaves the card before alone', async ({
+    device,
+}, testInfo) => {
+    const deck = testInfo.outputPath('two-texts.json');
+    fs.writeFileSync(
+        deck,
+        JSON.stringify({
+            cards: [
+                { question: 'Erste?', answer: 'a' },
+                { question: 'Zweite?', answer: 'b' },
+            ],
+        })
+    );
+    const page = await device('cards', STATIC);
+    await page.goto('/cards.html');
+    await page.setInputFiles('#file-input', deck);
+    await page.click('#show-answer');
+    await page.locator('.recall-rating-btn').last().click();
+    await expect(page.locator('#cards-position')).toHaveText('2');
+    const second = await page.locator('#question-text').textContent();
+
+    await page.click('#show-answer');
+    await page.click('#undo-btn');
+    await expect(page.locator('#flip-card')).not.toHaveClass(/flipped/);
+    await expect(page.locator('#question-text')).toHaveText(second);
+    await expect(page.locator('#cards-position')).toHaveText('2');
+    // Once more from the question: now it is the answer before.
+    await page.locator('#user-answer-input').blur();
+    await page.keyboard.press('Backspace');
+    await expect(page.locator('#cards-position')).toHaveText('1');
+});
+
+test('a second tab does not overwrite what the first one has learned', async ({
+    device,
+}, testInfo) => {
+    const file = (name, question) => {
+        const p = testInfo.outputPath(name);
+        fs.writeFileSync(
+            p,
+            JSON.stringify({ cards: [{ question, options: ['ja', 'nein'], correct: [0] }] })
+        );
+        return p;
+    };
+    const answer = async (page) => {
+        await page.locator('#options-container .option-item', { hasText: 'ja' }).click();
+        await page.click('#show-answer');
+        await expect(page.locator('#answer-verdict')).toBeVisible();
+    };
+    const old = await device('cards', STATIC);
+    await old.goto('/cards.html');
+    await old.setInputFiles('#file-input', file('alt.json', 'Alt?'));
+
+    const recent = await old.context().newPage();
+    await recent.goto('/cards.html');
+    await recent.setInputFiles('#file-input', file('neu.json', 'Neu?'));
+    await answer(recent);
+    await answer(old);
+
+    const stored = await old.evaluate(() => ({
+        decks: Object.keys(JSON.parse(localStorage.getItem('flashcardDecks'))).toSorted(),
+        progress: Object.keys(JSON.parse(localStorage.getItem('spacedRepetitionData'))).toSorted(),
+        rounds: JSON.parse(localStorage.getItem('sessionHistory')).length,
+    }));
+    expect(stored).toEqual({
+        decks: ['alt', 'neu'],
+        progress: ['alt|||Alt?', 'neu|||Neu?'],
+        rounds: 2,
+    });
+});
+
+test('a deck with a broken card still loads, and the author is told', async ({
+    device,
+}, testInfo) => {
+    const deck = testInfo.outputPath('handwritten.json');
+    fs.writeFileSync(
+        deck,
+        JSON.stringify({
+            cards: [null, { question: 'Baujahr?', answer: 1984, categories: [2024] }],
+        })
+    );
+    const page = await device('cards', STATIC);
+    await page.goto('/cards.html');
+    await page.setInputFiles('#file-input', deck);
+    await expect(page.getByText('1 Karte ausgelassen')).toBeVisible();
+    await page.fill('#user-answer-input', '1984');
+    await page.click('#show-answer');
+    await expect(page.locator('#answer-verdict')).toHaveText('Richtig');
+    await page.goto('/cards.html');
+    await expect(page.locator('#saved-decks')).toContainText('handwritten');
+});
+
+test('the explanation of a matching card is there after the answer', async ({
+    device,
+}, testInfo) => {
+    const deck = testInfo.outputPath('matching.json');
+    fs.writeFileSync(
+        deck,
+        JSON.stringify({
+            cards: [
+                {
+                    question: 'Welche Stadt gehört zu welchem Land?',
+                    pairs: [
+                        { left: 'Italien', right: 'Rom' },
+                        { left: 'Spanien', right: 'Madrid' },
+                    ],
+                    explanation: 'Beide sind Hauptstädte.',
+                },
+            ],
+        })
+    );
+    const page = await device('cards', STATIC);
+    await page.goto('/cards.html');
+    await page.setInputFiles('#file-input', deck);
+    await page.click('#show-answer');
+    await page.locator('#text-explanation-container summary').click();
+    await expect(page.locator('#text-explanation-content')).toHaveText('Beide sind Hauptstädte.');
 });

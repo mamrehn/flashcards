@@ -42,6 +42,9 @@ const {
     sanitizeSRData,
     daysUntil,
     pairsAsText,
+    tidyDecks,
+    localDay,
+    csvCell,
     csvRow,
     ankiLine,
     SR_STEP_MINUTES,
@@ -646,4 +649,66 @@ test('Anki export escapes text, since the file is declared as HTML', (t) => {
     const mcLine = ankiLine({ question: 'Q', options: ['x', 'y'], correct: [1] }).split('\t');
     assert.equal(mcLine[0], 'Q<br><br>A) x<br>B) y');
     assert.equal(mcLine[1], 'B) y');
+});
+
+test('validateCards: a malformed card is left out and does not cost the rest', () => {
+    const data = {
+        cards: [
+            null,
+            'text',
+            { question: 'A?', answer: 'a' },
+            { question: { de: 'B?' }, answer: 'b' },
+            { question: 'C?', options: ['x', null], correct: [0] },
+        ],
+    };
+    assert.deepEqual(
+        validateCards(foldIdentitySet(data)).map((c) => c.question),
+        ['A?']
+    );
+});
+
+test('validateCards: numbers from a hand-written deck become text', () => {
+    const [text, choice, matching] = validateCards([
+        { question: 'Wie viele?', answer: 0, categories: [2024, ' ', 'Zahlen'] },
+        { question: '2 + 2?', options: [3, 4], correct: [1, 1], categories: 'Rechnen' },
+        {
+            question: 'Ordne zu',
+            pairs: [
+                { left: 1, right: 2 },
+                { left: null, right: 'x' },
+            ],
+        },
+    ]);
+    assert.deepEqual(text, {
+        question: 'Wie viele?',
+        answer: '0',
+        categories: ['2024', 'Zahlen'],
+    });
+    assert.ok(textAnswersAccepted(text).has('0'));
+    assert.deepEqual(choice.options, ['3', '4']);
+    assert.deepEqual(choice.correct, [1]);
+    assert.deepEqual(choice.categories, ['Rechnen']);
+    assert.deepEqual(matching.pairs, [
+        { left: '1', right: '2' },
+        { left: null, right: 'x' },
+    ]);
+});
+
+test('tidyDecks: decks stored by an older version load without breaking the list', () => {
+    const cards = [{ question: 'Q', answer: 'A', categories: [7] }, null];
+    assert.deepEqual(tidyDecks({ alt: { cards, meta: { name: 'Alt' } }, kaputt: { cards: 3 } }), {
+        alt: { cards: [{ question: 'Q', answer: 'A', categories: ['7'] }], meta: { name: 'Alt' } },
+    });
+    assert.deepEqual(tidyDecks(null), {});
+});
+
+test('localDay: the day on the wall, also shortly after midnight', () => {
+    assert.equal(localDay(new Date(2026, 0, 5, 0, 10)), '2026-01-05');
+    assert.equal(localDay(new Date(2026, 11, 31, 23, 50)), '2026-12-31');
+});
+
+test('csvCell: quotes are doubled, formula-like text stays text', () => {
+    assert.equal(csvCell('Er sagt "ja"; dann'), '"Er sagt ""ja""; dann"');
+    assert.equal(csvCell('= weist zu'), '"\'= weist zu"');
+    assert.equal(csvCell('-5'), '"-5"');
 });

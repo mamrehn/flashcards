@@ -487,7 +487,7 @@ function initializeApp() {
     // Self-assessment option (persisted, on by default). It lives on the deck
     // picker, so it's only set before a session starts — updateCardContent reads
     // calibrationMode per card; no live mid-quiz toggling needed.
-    const storedCalibration = localStorage.getItem('calibrationMode');
+    const storedCalibration = readStorage('calibrationMode');
     calibrationMode = storedCalibration === null ? true : storedCalibration === '1';
     calibrationModeCheckbox.checked = calibrationMode;
     // The card gets another height when the window changes, and halfway through
@@ -567,6 +567,7 @@ function initializeApp() {
     loadProgressData();
     loadDeckSelection();
     displaySavedDecks();
+    setupTabSync();
 
     // Set up service worker update listener
     setupServiceWorkerUpdates();
@@ -596,6 +597,16 @@ function handleGlobalKeyboard(e) {
     // Leave browser/OS shortcuts alone (Ctrl+1 = first tab, Alt+Backspace, …);
     // they used to toggle option 1 and have their default prevented.
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    // A held key acts once: its repeats used to run through several cards,
+    // turning and skipping them. Scrolling with the arrows may repeat.
+    if (
+        e.repeat &&
+        /^(?:Enter|Backspace|[\d A-Za-z])$/.test(e.key) &&
+        !appContent.classList.contains('hidden')
+    ) {
+        e.preventDefault();
+        return;
+    }
     // Space/Enter on a focused control activates *that* control natively
     // (undo button, matching item, explanation marker …) instead of also
     // revealing the answer or skipping to the next card.
@@ -1111,6 +1122,9 @@ async function handleZipUpload(event) {
         const zip = new JSZip();
         const zipContent = await zip.loadAsync(buffer);
         let errorCount = 0;
+        let isStorageFull = false;
+        let givenCards = 0;
+        let keptCards = 0;
         const importedDeckNames = [];
 
         // ZIP basename serves as a topic-grouping fallback when an inner JSON has no meta.name.
@@ -1164,7 +1178,12 @@ async function handleZipUpload(event) {
                     // back-compat) → zip-level manifest.json → zip basename.
                     const meta = (data.meta && typeof data.meta === 'object' && data.meta) ||
                         manifestMeta || { name: zipBaseName };
-                    saveToLocalStorage(deckName, validCards, meta);
+                    if (!saveToLocalStorage(deckName, validCards, meta)) {
+                        isStorageFull = true;
+                        return;
+                    }
+                    givenCards += data.cards.length;
+                    keptCards += validCards.length;
                     importedDeckNames.push(deckName);
                 } catch {
                     errorCount++;
@@ -1178,10 +1197,14 @@ async function handleZipUpload(event) {
         if (importedDeckNames.length > 0) {
             displaySavedDecks('', importedDeckNames);
             const failureSuffix = errorCount > 0 ? `, ${errorCount} fehlgeschlagen` : '';
+            const skipped = skippedNote(givenCards, keptCards);
             showMessage(
-                `${importedDeckNames.length} Decks erfolgreich importiert${failureSuffix}.`
+                `${importedDeckNames.length} Decks erfolgreich importiert${failureSuffix}. ${skipped}`.trim()
             );
-        } else {
+        }
+        if (isStorageFull) {
+            showError(STORAGE_FULL);
+        } else if (importedDeckNames.length === 0) {
             showError('Keine gültigen JSON-Dateien in der ZIP-Datei gefunden.');
         }
 
@@ -1247,6 +1270,7 @@ async function handleLibraryImportDeepLink() {
 
         const importedDeckNames = [];
         const allCards = [];
+        let isStorageFull = false;
         for (const entry of entries) {
             let data;
             try {
@@ -1268,12 +1292,23 @@ async function handleLibraryImportDeepLink() {
                 const zipBaseName = deckMeta.filename.replace(/\.(zip|json)$/i, '');
                 const meta = (data && typeof data.meta === 'object' && data.meta) ||
                     deckMeta.meta || { name: zipBaseName };
-                saveToLocalStorage(deckName, validCards, meta);
+                if (!saveToLocalStorage(deckName, validCards, meta)) {
+                    isStorageFull = true;
+                    break;
+                }
             }
             importedDeckNames.push(deckName);
             for (const card of validCards) {
                 allCards.push({ ...card, sourceDeck: deckName });
             }
+        }
+
+        if (isStorageFull) {
+            // Not recorded as imported: the library keeps offering this version.
+            showError(STORAGE_FULL);
+            history.replaceState({}, '', 'cards.html');
+            displaySavedDecks('', importedDeckNames);
+            return;
         }
 
         if (importedDeckNames.length === 0) {
@@ -1370,11 +1405,15 @@ function processJsonData(data, fileName) {
     activeDecks = [deckName];
 
     const meta = data && typeof data.meta === 'object' ? data.meta : null;
-    saveToLocalStorage(deckName, validCards, meta);
+    const saved = saveToLocalStorage(deckName, validCards, meta);
     updateAppTitle([deckName]);
     displaySavedDecks('', [deckName]);
     initializeQuiz(validCards.map((card) => ({ ...card, sourceDeck: deckName })));
     fileInput.value = '';
+    // Starting the round clears the toasts, so these come after it.
+    const skipped = skippedNote(data.cards.length, validCards.length);
+    if (!saved) showError(STORAGE_FULL);
+    else if (skipped) showMessage(skipped);
 }
 
 // ============================================================================
@@ -1384,6 +1423,18 @@ function processJsonData(data, fileName) {
 // ============================================================================
 
 const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The calendar day where the student is. toISOString() gives the day in UTC:
+ * yesterday's, for anyone studying after midnight.
+ * @param {Date} [date]
+ * @returns {string} YYYY-MM-DD
+ */
+function localDay(date = new Date()) {
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
+}
 
 /**
  * @param {unknown} v
@@ -1653,13 +1704,51 @@ function dedupeCardsByQuestion(cards) {
 }
 
 /**
+ * @param {unknown} v
+ * @returns {unknown} numbers and booleans as text, anything else as it is
+ */
+function asText(v) {
+    return typeof v === 'number' || typeof v === 'boolean' ? String(v) : v;
+}
+
+/**
+ * Hand-written decks hold numbers where the app works with text ("answer": 42,
+ * "categories": [2024]), or one category without the brackets.
+ * @param {object} card
+ * @returns {object} a copy with text in every field that is shown or compared
+ */
+function tidyCard(card) {
+    const tidy = { ...card };
+    for (const field of ['question', 'answer', 'explanation']) {
+        if (field in card) tidy[field] = asText(card[field]);
+    }
+    if (Array.isArray(card.options)) tidy.options = card.options.map((o) => asText(o));
+    if (Array.isArray(card.correct)) tidy.correct = [...new Set(card.correct)];
+    if (Array.isArray(card.pairs)) {
+        tidy.pairs = card.pairs.map((p) =>
+            isPlainObject(p) ? { ...p, left: asText(p.left), right: asText(p.right) } : p
+        );
+    }
+    if ('categories' in card) {
+        tidy.categories = [card.categories]
+            .flat()
+            .map((c) => asText(c))
+            .filter((c) => typeof c === 'string' && c.trim() !== '');
+    }
+    return tidy;
+}
+
+/**
  * Validate card format - checks for required fields, then de-duplicates by
- * question text (last occurrence wins).
+ * question text (last occurrence wins). A malformed card is left out; it never
+ * costs the rest of the deck.
  * @param {Array<object>} cards - Array of card objects to validate
  * @returns {Array<object>} Array of valid, de-duplicated cards
  */
 function validateCards(cards) {
-    const valid = cards.filter((card) => {
+    const candidates = cards.filter((card) => isPlainObject(card)).map((card) => tidyCard(card));
+    const valid = candidates.filter((card) => {
+        if (typeof card.question !== 'string' || card.question === '') return false;
         // Check identify format (at least one label; question is synthesized
         // from labels by foldIdentitySet before this runs). Media may be a safe
         // image source OR null/absent — a media-less card is kept as a
@@ -1674,15 +1763,14 @@ function validateCards(cards) {
                 );
             const mediaOk =
                 card.media === null || card.media === undefined || isSafeMediaSrc(card.media);
-            return mediaOk && hasLabel && !!card.question;
+            return mediaOk && hasLabel;
         }
         // Check standard card format (question + answer)
-        if (card.question && card.answer) {
+        if (typeof card.answer === 'string' && card.answer !== '') {
             return true;
         }
         // Check matching format (question + pairs)
         if (
-            card.question &&
             Array.isArray(card.pairs) &&
             card.pairs.length >= 2 &&
             card.pairs.every(
@@ -1696,9 +1784,9 @@ function validateCards(cards) {
         }
         // Check multiple choice format (question + options + correct answers)
         if (
-            card.question &&
             Array.isArray(card.options) &&
             card.options.length > 0 &&
+            card.options.every((option) => typeof option === 'string') &&
             Array.isArray(card.correct) &&
             card.correct.length > 0
         ) {
@@ -1791,10 +1879,7 @@ function deckLabel(deckName) {
  */
 function loadSavedDecks() {
     try {
-        const savedDecksString = localStorage.getItem('flashcardDecks');
-        if (savedDecksString) {
-            savedDecks = JSON.parse(savedDecksString);
-        }
+        savedDecks = tidyDecks(JSON.parse(localStorage.getItem('flashcardDecks') || '{}'));
     } catch (error) {
         console.error('Error loading saved decks:', error);
         savedDecks = {};
@@ -1802,22 +1887,52 @@ function loadSavedDecks() {
 }
 
 /**
+ * Decks saved by an older version may still hold values that import now tidies
+ * up; a single one of them used to break the deck list on every visit.
+ * @param {unknown} decks - what the storage holds
+ * @returns {{[deckName: string]: {cards: object[], meta?: object}}}
+ */
+function tidyDecks(decks) {
+    const tidy = {};
+    for (const [name, deck] of Object.entries(isPlainObject(decks) ? decks : {})) {
+        if (!isPlainObject(deck) || !Array.isArray(deck.cards)) continue;
+        const deckCards = deck.cards.filter((c) => isPlainObject(c)).map((c) => tidyCard(c));
+        tidy[name] = { ...deck, cards: deckCards };
+    }
+    return tidy;
+}
+
+/**
  * Save a deck to localStorage
  * @param {string} deckName - Name of the deck
  * @param {Array<object>} deckCards - Array of card objects
  * @param {object|null} [meta] - Optional deck metadata (name, subject, learningUnit, ...)
+ * @returns {boolean} false when the storage is full; the version saved before stays
  */
 function saveToLocalStorage(deckName, deckCards, meta = null) {
-    const before = savedDecks[deckName]?.cards;
-    if (before) carryProgressOver(deckName, before, deckCards);
+    const before = savedDecks[deckName];
     savedDecks[deckName] = meta ? { cards: deckCards, meta } : { cards: deckCards };
-    try {
-        localStorage.setItem('flashcardDecks', JSON.stringify(savedDecks));
-    } catch (error) {
-        console.error('Error saving decks (storage quota exceeded?):', error);
-        showError('Speicher voll! Bitte lösche nicht benötigte Decks.');
-        delete savedDecks[deckName];
+    if (!persistToStorage('flashcardDecks', JSON.stringify(savedDecks))) {
+        if (before) savedDecks[deckName] = before;
+        else delete savedDecks[deckName];
+        return false;
     }
+    if (before) carryProgressOver(deckName, before.cards, deckCards);
+    return true;
+}
+
+const STORAGE_FULL = 'Speicher voll! Bitte lösche nicht benötigte Decks.';
+
+/**
+ * @param {number} given - cards in the file
+ * @param {number} kept - cards that were imported
+ * @returns {string} for the author of the deck; empty when all of them made it
+ */
+function skippedNote(given, kept) {
+    const skipped = given - kept;
+    if (skipped === 0) return '';
+    const cardWord = skipped === 1 ? '1 Karte' : `${skipped} Karten`;
+    return `${cardWord} ausgelassen (unvollständig oder doppelt).`;
 }
 
 /**
@@ -1889,6 +2004,83 @@ function persistToStorage(key, value) {
         console.error(`Error writing "${key}" to localStorage (quota exceeded?):`, error);
         return false;
     }
+}
+
+/**
+ * localStorage.getItem for a browser that forbids storage altogether (it throws
+ * then, and the app would not even start).
+ * @param {string} key
+ * @returns {string|null}
+ */
+function readStorage(key) {
+    try {
+        return localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * The library link opens a new tab every time, so the app is often open twice.
+ * Each tab keeps decks and progress in memory and saves them as a whole: without
+ * this, an answer in the older tab put back everything the newer one had saved.
+ */
+function setupTabSync() {
+    globalThis.addEventListener('storage', (e) => {
+        // key null: the whole storage was cleared
+        if (e.key === null || SYNCED_KEYS.has(e.key)) adoptStoredData();
+    });
+    // A phone freezes tabs in the background; the event above may never come.
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') adoptStoredData();
+    });
+    globalThis.addEventListener('pageshow', (e) => {
+        if (e.persisted) adoptStoredData();
+    });
+}
+
+const SYNCED_KEYS = new Set([
+    'flashcardDecks',
+    'spacedRepetitionData',
+    'sessionHistory',
+    'lernstandHistory',
+    'achievements',
+    'examDate',
+]);
+
+/** Take over what another tab has saved. The running round goes on. */
+function adoptStoredData() {
+    // Storage full: the progress in memory is newer than the stored one.
+    if (isProgressUnsaved) return;
+    const decksBefore = JSON.stringify(savedDecks);
+    loadSavedDecks();
+    loadSpacedRepetitionData();
+    loadProgressData();
+    relinkRoundRecord();
+    const pickerShown =
+        !document.querySelector('#file-input-container').hidden &&
+        !document.querySelector('#saved-decks-container').classList.contains('hidden');
+    if (pickerShown && JSON.stringify(savedDecks) !== decksBefore) {
+        loadDeckSelection();
+        displaySavedDecks(deckSearchInput.value);
+    }
+}
+
+/** The journals were read anew: find this round's two entries in them again. */
+function relinkRoundRecord() {
+    if (!roundRecord) return;
+    const { sessionEntry, snapshotEntry } = roundRecord;
+    roundRecord = {
+        sessionEntry: sessionHistory.find((e) => e.endedAt === sessionEntry.endedAt) ?? null,
+        snapshotEntry:
+            lernstandHistory.findLast(
+                (e) =>
+                    snapshotEntry &&
+                    e.date === snapshotEntry.date &&
+                    e.attempted === snapshotEntry.attempted &&
+                    e.overallPercent === snapshotEntry.overallPercent
+            ) ?? null,
+    };
 }
 
 // ============================================================================
@@ -2089,7 +2281,7 @@ function foldIdentitySet(data) {
     const cardsIn = Array.isArray(data && data.cards) ? data.cards : [];
     const setCfg = data && typeof data.set === 'object' && data.set ? data.set : {};
     return cardsIn.map((card) => {
-        if (cardType(card) !== 'identify') return card;
+        if (!isPlainObject(card) || cardType(card) !== 'identify') return card;
         const cfg = { ...IDENTIFY_DEFAULTS, ...setCfg };
         const enriched = { ...card, type: 'identify', identify: cfg };
         // Key/title = canonical label, so getCardKey/dedupe/browser all work
@@ -2840,7 +3032,7 @@ async function deleteSavedDeck(deckName) {
     delete savedDecks[deckName];
     persistToStorage('flashcardDecks', JSON.stringify(savedDecks));
 
-    displaySavedDecks();
+    displaySavedDecks(deckSearchInput.value);
 }
 
 /**
@@ -2862,7 +3054,7 @@ async function deleteSavedTopic(topic) {
         delete savedDecks[deckName];
     }
     persistToStorage('flashcardDecks', JSON.stringify(savedDecks));
-    displaySavedDecks();
+    displaySavedDecks(deckSearchInput.value);
 }
 
 // ============================================================================
@@ -2910,6 +3102,9 @@ function initializeQuiz(loadedCards) {
     dismissToasts();
     document.querySelector('#file-input-container').hidden = true;
     appContent.classList.remove('hidden');
+    // The results of the round before took the card's place.
+    feedbackElement.classList.add('hidden');
+    cardContainer.classList.remove('hidden');
 
     // First session with keyboard and mouse: point at the shortcuts once — not
     // now, while the first question comes in, but on the first calm answer side
@@ -2917,7 +3112,7 @@ function initializeQuiz(loadedCards) {
     const hasFinePointer = Boolean(
         globalThis.matchMedia?.('(hover: hover) and (pointer: fine)').matches
     );
-    keyboardHintDue = hasFinePointer && !localStorage.getItem('keyboardHintsShown');
+    keyboardHintDue = hasFinePointer && !readStorage('keyboardHintsShown');
 
     // Update UI
     updateStatistics();
@@ -4645,6 +4840,16 @@ function setScoreVerdict(score, detail) {
 }
 
 /**
+ * Offer the card's own explanation below the answer (text and matching cards;
+ * choice cards have it among their options).
+ * @param {object} card
+ */
+function showExplanation(card) {
+    textExplanationContent.textContent = card.explanation || '';
+    textExplanationContainer.classList.toggle('hidden', !card.explanation);
+}
+
+/**
  * Flip the card to show the answer
  */
 function showAnswer() {
@@ -4668,6 +4873,7 @@ function showAnswer() {
         // Evaluate matching pairs
         const { found, counted, score } = renderMatchingResult(card);
         setScoreVerdict(score, `${found} von ${counted} Paaren richtig`);
+        showExplanation(card);
         markAnswer(score);
         nextCardBtn.hidden = false;
     } else if (isMultipleChoice) {
@@ -4695,11 +4901,8 @@ function showAnswer() {
             userAnswerContainer.classList.add('hidden');
         }
 
-        // Show explanation for text answers if available (always, not just for incorrect answers)
-        if (card.explanation) {
-            textExplanationContent.textContent = card.explanation;
-            textExplanationContainer.classList.remove('hidden');
-        }
+        // Available after every answer, not just after a wrong one
+        showExplanation(card);
 
         // Treat a normalized match (case/whitespace/trailing-punctuation
         // insensitive) with the answer or one of the card's `accept`
@@ -5615,7 +5818,7 @@ function resetAndUpload() {
     errorMessageElement.textContent = '';
 
     // Display saved decks
-    displaySavedDecks();
+    displaySavedDecks(deckSearchInput.value);
 }
 
 // ============================================================================
@@ -5910,12 +6113,16 @@ function srDataForDecks(deckNames) {
  * Save spaced repetition data to localStorage
  */
 function saveSpacedRepetitionData() {
-    try {
-        localStorage.setItem('spacedRepetitionData', JSON.stringify(spacedRepetitionData));
-    } catch (error) {
-        console.error('Error saving spaced repetition data:', error);
+    const saved = persistToStorage('spacedRepetitionData', JSON.stringify(spacedRepetitionData));
+    // Said once per visit: silently losing the progress is worse than one toast.
+    if (!saved && !isProgressUnsaved) {
+        showError('Dein Lernstand lässt sich gerade nicht speichern: Der Speicher ist voll.');
     }
+    isProgressUnsaved = !saved;
 }
+
+/** The storage refused the last write: only this page knows the progress. */
+let isProgressUnsaved = false;
 
 /**
  * Load spaced repetition data from localStorage
@@ -6016,7 +6223,7 @@ function exportBackup() {
     downloadFile(
         JSON.stringify(backup, null, 2),
         'application/json',
-        `lernkarten-backup-${new Date().toISOString().slice(0, 10)}.json`
+        `lernkarten-backup-${localDay()}.json`
     );
 
     const deckCount = Object.keys(savedDecks).length;
@@ -6061,15 +6268,18 @@ function undoLastAnswer() {
     // Stop any closure/advance still in progress and clear the stage.
     cancelPending();
     globalThis.confetti?.clear(1);
-    // Pre-grading case: answer is shown but Richtig/Falsch not yet pressed →
-    // flip back to the question side so the user can re-attempt before grading.
-    if (undoStack.length === 0) {
-        if (flipCard.classList.contains('flipped')) {
-            flipCard.classList.remove('flipped');
-            undoBtn.disabled = true;
+    // Turned but not rated yet: there is no answer of this card to take back,
+    // so only turn it again. The answer to the card before stays.
+    const onCard = !cardContainer.classList.contains('hidden');
+    if (onCard && !isAnswered && flipCard.classList.contains('flipped')) {
+        flipCard.classList.remove('flipped');
+        undoBtn.disabled = undoStack.length === 0;
+        if (!userAnswerInput.classList.contains('hidden')) {
+            userAnswerInput.focus({ preventScroll: true });
         }
         return;
     }
+    if (undoStack.length === 0) return;
 
     const snapshot = undoStack.pop();
 
@@ -6296,14 +6506,21 @@ function openBookView(cardsToShow, title) {
         } else if (card.pairs && Array.isArray(card.pairs)) {
             html += '<div class="book-card-pairs">';
             for (const pair of card.pairs) {
-                html += `<div class="book-pair-row"><span class="book-pair-left">${sanitizeHTML(pair.left)}</span><span aria-hidden="true">–</span><span class="book-pair-right">${sanitizeHTML(pair.right)}</span></div>`;
+                // A distractor belongs to nothing: say so instead of a gap.
+                const left = pair.left
+                    ? sanitizeHTML(pair.left)
+                    : '<em class="book-pair-none">passt zu nichts</em>';
+                html += `<div class="book-pair-row"><span class="book-pair-left">${left}</span><span aria-hidden="true">–</span><span class="book-pair-right">${sanitizeHTML(pair.right)}</span></div>`;
             }
             html += '</div>';
         } else {
             html += `<div class="book-card-answer">${sanitizeHTML(card.answer)}</div>`;
-            if (card.explanation) {
-                html += `<div class="book-card-explanation">${sanitizeHTML(card.explanation)}</div>`;
-            }
+        }
+        if (card.explanation) {
+            const explanation = card.options
+                ? plainExplanation(card.explanation)
+                : card.explanation;
+            html += `<div class="book-card-explanation">${sanitizeHTML(explanation)}</div>`;
         }
 
         if (showSource && bookSourceTitle(card)) {
@@ -6330,13 +6547,23 @@ function exportToCsv() {
         ['Frage', 'Antwort', 'Erklärung', 'Optionen', 'Korrekte Optionen', 'Kategorien', 'Deck'],
         ...bookViewCurrentCards.map((card) => csvRow(card)),
     ];
-    const csvContent = rows
-        .map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
-        .join('\n');
+    const csvContent = rows.map((row) => row.map((cell) => csvCell(cell)).join(';')).join('\r\n');
 
     // BOM for Excel UTF-8 detection
     downloadFile('\uFEFF' + csvContent, 'text/csv;charset=utf-8', 'lernkarten-export.csv');
     showMessage(`${bookViewCurrentCards.length} Karten als CSV exportiert.`);
+}
+
+/**
+ * One quoted cell. German Excel expects semicolons between the cells, and it
+ * takes a text that starts like a formula ("= weist zu") for one.
+ * @param {unknown} value
+ * @returns {string}
+ */
+function csvCell(value) {
+    const text = String(value);
+    const isFormula = /^[+=@-]/.test(text) && Number.isNaN(Number(text));
+    return `"${isFormula ? "'" : ''}${text.replaceAll('"', '""')}"`;
 }
 
 /**
@@ -6465,7 +6692,8 @@ function downloadFile(content, type, filename) {
     a.href = url;
     a.download = filename;
     a.click();
-    URL.revokeObjectURL(url);
+    // Safari reads the file only after the click: revoked at once it is empty.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /**
@@ -7028,7 +7256,7 @@ function loadProgressData() {
     lernstandHistory = sanitizeLernstandHistory(readJsonStorage('lernstandHistory', []));
     sessionHistory = sanitizeSessionHistory(readJsonStorage('sessionHistory', []));
     achievements = sanitizeAchievements(readJsonStorage('achievements', null));
-    const storedExam = localStorage.getItem('examDate');
+    const storedExam = readStorage('examDate');
     examDate = storedExam && ISO_DAY_RE.test(storedExam) ? storedExam : null;
 }
 
@@ -7104,7 +7332,7 @@ function recordLernstandSnapshot() {
         if (k.attempted > 0) perDeck[d] = k.percent;
     }
     const entry = {
-        date: new Date().toISOString().slice(0, 10),
+        date: localDay(),
         overallPercent: knowledge.percent,
         attempted: knowledge.attempted,
         total: knowledge.total,
@@ -7828,6 +8056,9 @@ if (typeof module !== 'undefined' && module.exports) {
         sanitizeSRData,
         daysUntil,
         pairsAsText,
+        tidyDecks,
+        localDay,
+        csvCell,
         csvRow,
         ankiLine,
         SR_STEP_MINUTES,
