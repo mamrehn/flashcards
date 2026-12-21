@@ -322,7 +322,9 @@ const CODE_LANGUAGE_RE = /^[\d#+a-z-]{1,32}$/i;
 // Knock requests waiting on the host while a room is locked.
 const MAX_PENDING_JOINS = 50;
 
-const ROOM_MAX_AGE_MS = 2 * 60 * 60 * 1000; // 2 hours
+// Fixed from the opening on, not from the last action: the privacy page promises
+// that a room is forgotten after 2 hours in any case. Tests shorten it.
+const ROOM_MAX_AGE_MS = Number(process.env.ROOM_MAX_AGE_MS) || 2 * 60 * 60 * 1000;
 
 // Exact-origin allow-list. Production is the GitHub Pages host; local dev is
 // any port on localhost / 127.0.0.1. Matching is on the parsed origin/hostname,
@@ -419,6 +421,9 @@ wss.on('connection', (ws) => {
             ws._tokens + ((nowMs - ws._tokensAt) * RATE_LIMIT_PER_SECOND) / 1000
         );
         ws._tokensAt = nowMs;
+        // A full bucket means the burst is over. Without this, single drops
+        // over a long lesson added up until the socket was cut.
+        if (ws._tokens >= RATE_LIMIT_BURST) ws._droppedMsgs = 0;
         if (ws._tokens < 1) {
             // At most one warning per second. Replying to every dropped frame
             // is its own amplification, and on the client each reply pops a
@@ -493,7 +498,6 @@ function createRoomState(ws, hostSessionId) {
         hostWs: ws,
         hostSessionId,
         players: new Map(),
-        createdAt: Date.now(),
         hostDisconnectTimer: null,
         expiryTimer: null,
         categories: [],
@@ -530,13 +534,25 @@ function destroyRoom(roomId, room) {
     if (rooms.get(roomId) === room) rooms.delete(roomId);
 }
 
+/**
+ * End a room for everyone in it: the players, those still knocking at a locked
+ * door, and the host unless it ended the room itself.
+ * @param {string} roomId
+ * @param room
+ * @param {string} reason - for the log
+ * @param {boolean} [tellHost]
+ */
+function endRoom(roomId, room, reason, tellHost = false) {
+    broadcastToPlayers(room, { type: 'quiz_terminated' });
+    for (const req of room.pendingJoins.values()) send(req.ws, { type: 'quiz_terminated' });
+    if (tellHost) sendToHost(room, { type: 'quiz_terminated' });
+    destroyRoom(roomId, room);
+    console.log(`Room ${roomId} ended (${reason})`);
+}
+
 function registerRoom(roomId, room) {
     rooms.set(roomId, room);
-    room.expiryTimer = setTimeout(() => {
-        broadcastToPlayers(room, { type: 'quiz_terminated' });
-        destroyRoom(roomId, room);
-        console.log(`Room ${roomId} cleaned up (expired)`);
-    }, ROOM_MAX_AGE_MS);
+    room.expiryTimer = setTimeout(() => endRoom(roomId, room, 'expired', true), ROOM_MAX_AGE_MS);
 }
 
 /**
@@ -549,11 +565,7 @@ function registerRoom(roomId, room) {
  */
 function closeOwnedRoom(ws) {
     const room = getHostedRoom(ws);
-    if (room) {
-        broadcastToPlayers(room, { type: 'quiz_terminated' });
-        destroyRoom(ws.roomId, room);
-        console.log(`Room ${ws.roomId} closed (host opened a new room)`);
-    }
+    if (room) endRoom(ws.roomId, room, 'host opened a new room');
     ws.roomId = null;
     ws.role = null;
 }
@@ -1462,11 +1474,7 @@ function handleTerminate(ws) {
     const room = getHostedRoom(ws);
     if (!room) return;
 
-    const roomId = ws.roomId;
-    broadcastToPlayers(room, { type: 'quiz_terminated' });
-    for (const req of room.pendingJoins.values()) send(req.ws, { type: 'quiz_terminated' });
-    destroyRoom(roomId, room);
-    console.log(`Room ${roomId} terminated by host`);
+    endRoom(ws.roomId, room, 'by the host');
 }
 
 /**
@@ -1606,9 +1614,7 @@ function handleDisconnect(ws) {
             () => {
                 // Verify room still exists in Map and host is still disconnected
                 if (!room.hostWs && rooms.get(disconnectedRoomId) === room) {
-                    broadcastToPlayers(room, { type: 'quiz_terminated' });
-                    destroyRoom(disconnectedRoomId, room);
-                    console.log(`Room ${disconnectedRoomId} terminated (host timeout)`);
+                    endRoom(disconnectedRoomId, room, 'host did not come back');
                 }
             },
             5 * 60 * 1000

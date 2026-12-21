@@ -439,3 +439,16 @@ test('relay server protocol', { skip }, async (t) => {
         assert.equal(tie.winner, 'none');
     });
 });
+
+test('an expired room tells everyone: host, players and those at the door', { skip }, async (t) => {
+    const server = await startServer({ ROOM_MAX_AGE_MS: '1200' });
+    t.after(() => server.proc.kill('SIGKILL'));
+    const { host, roomId } = await hostRoom(server.url);
+    const { player } = await joinRoom(server.url, roomId);
+    host.send({ type: 'set_room_lock', locked: true });
+    await host.next('room_lock');
+    const knocking = await connect(server.url);
+    knocking.send({ type: 'join', roomCode: roomId, playerName: 'Neu' });
+    await knocking.next('join_pending');
+    for (const client of [host, player, knocking]) await client.next('quiz_terminated');
+});

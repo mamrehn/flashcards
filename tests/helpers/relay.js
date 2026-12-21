@@ -24,12 +24,13 @@ try {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * @param {Record<string, string>} [env] - extra environment, e.g. ROOM_MAX_AGE_MS
  * @returns {Promise<{proc: import('node:child_process').ChildProcess, url: string, exited: () => number|null}>}
  */
-function startServer() {
+function startServer(env = {}) {
     const proc = spawn(process.execPath, ['server.js'], {
         cwd: SERVER_DIR,
-        env: { ...process.env, PORT: '0' },
+        env: { ...process.env, PORT: '0', ...env },
         stdio: ['ignore', 'pipe', 'pipe'],
     });
     let exitCode = null;

@@ -73,6 +73,6 @@ Pushes to `main` that change files in `server/` automatically trigger deployment
 - `auto_stop_machines = "stop"`: machine sleeps when idle (no active connections), saving free-tier hours
 - `auto_start_machines = true`: machine wakes on incoming request (~2-3s cold start)
 - In-memory state is lost when machine sleeps, but rooms auto-expire after 2 hours anyway
-- Rooms are cleaned up when the host terminates the quiz or after 2 hours of inactivity
+- Rooms are cleaned up when the host terminates the quiz or 2 hours after they were opened
 - Host disconnect grace period: 5 minutes before the room is terminated
 - Ping/pong heartbeat every 30 seconds to detect dead connections
