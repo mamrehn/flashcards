@@ -332,6 +332,18 @@ what was actually corrected, it says _derived_.
   once, for the cards actually played.
 - **Ask:** what is lost if the person leaves right now?
 
+### 5.7 Find the moments that have to be fast
+
+- **Case:** The live quiz seemed impossible on a platform that cannot push:
+  every phone would have to ask several times a second. The teacher pointed
+  out that a quiz is not a steady conversation. Only the start and the end of
+  a question have to be the same for everybody. They are now announced a few
+  seconds ahead, while the topic is on the board, and the waiting in the lobby
+  is used to prepare. The phones ask every two seconds and still start
+  together.
+- **Ask:** which moments must be exact, and what can happen before them, while
+  people wait anyway?
+
 ---
 
 ## 6. Character
