@@ -78,6 +78,15 @@ export function dropConnection(page: Page): Promise<void> {
     });
 }
 
+/** The next message finds the line of a page down, though the page has not noticed yet. */
+export function breakConnection(page: Page): Promise<void> {
+    return page.evaluate(() => {
+        Object.defineProperty(globalThis.testSockets.at(-1), 'readyState', {
+            value: WebSocket.CLOSED,
+        });
+    });
+}
+
 function collectErrors(page: Page, label: string, errors: string[]): void {
     page.on('pageerror', ({ message }) => {
         errors.push(`${label}: ${message}`);

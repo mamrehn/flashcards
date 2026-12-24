@@ -4,7 +4,7 @@
  * representative depends on.
  */
 import type { Locator, Page } from '@playwright/test';
-import { type Device, dropConnection, expect, filled, test } from './fixtures.ts';
+import { breakConnection, type Device, dropConnection, expect, filled, test } from './fixtures.ts';
 
 interface HostedPoll {
     readonly host: Page;
@@ -364,4 +364,19 @@ test('the same answer twice is refused: its votes would be split', async ({ devi
     await host.click('#start-vote-btn');
     await expect(host.locator('#toast-notification')).toContainText('steht zweimal da');
     await expect(host.locator('#host-composer')).toBeVisible();
+});
+
+test('a poll that ends while the line is down ends for everybody', async ({ device }) => {
+    const { host, code } = await hostPoll(device);
+    const [anna] = await joinAll(device, code, ['Anna', 'Ben']);
+    await host.click('#show-composer-btn');
+    await host.fill('#composer-question', 'Wer soll Klassensprecher werden?');
+    await host.click('#start-vote-btn');
+    await host.click('#end-vote-btn');
+    await expect(host.locator('#host-podium-list')).toBeVisible();
+    await breakConnection(host);
+    await host.click('#end-session-btn');
+    await host.click('.ui-modal-confirm');
+    await expect(anna.locator('#role-selection')).toBeVisible();
+    await expect(host.locator('#role-selection')).toBeVisible();
 });

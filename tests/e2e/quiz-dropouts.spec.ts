@@ -1,5 +1,5 @@
 /** Live quiz (quiz.html): restarts, reloads and lost connections in the middle of a lesson. */
-import { dropConnection, expect, filled, test } from './fixtures.ts';
+import { breakConnection, dropConnection, expect, filled, test } from './fixtures.ts';
 import { answer, greeting, hostQuiz, joinQuiz, openRoom } from './quiz-classroom.ts';
 
 test('a reload of the host keeps the class; the deck is loaded once more', async ({ device }) => {
@@ -116,11 +116,7 @@ test('a round that ends while the host is offline still counts for everyone', as
     await expect(host.locator('#answers-count')).toHaveText('1');
 
     // The last answer gets through, the results cannot leave any more.
-    await host.evaluate(() => {
-        Object.defineProperty(globalThis.testSockets.at(-1), 'readyState', {
-            get: () => WebSocket.CLOSED,
-        });
-    });
+    await breakConnection(host);
     await answer(ben);
     await expect(host.locator('#show-standings-btn')).toBeVisible();
     await expect(mia.locator('#player-result')).toBeHidden();

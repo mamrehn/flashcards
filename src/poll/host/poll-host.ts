@@ -406,8 +406,11 @@ export class PollHost {
             danger: true,
         });
         if (!isSure) return;
-        this.#connection.send({ type: 'terminate' });
+        // While the line is down, this goes over one of its own.
+        const goodbye = this.#connection.closeWith({ type: 'terminate' });
         this.#leave();
+        // Whatever happens to the last word: the relay closes empty rooms itself.
+        await Promise.allSettled([goodbye]);
     }
 
     #leave(): void {
