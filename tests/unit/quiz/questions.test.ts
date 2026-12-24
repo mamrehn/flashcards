@@ -82,6 +82,15 @@ describe('the topic filter', () => {
         filter.update([...cards, choice('D?', 'SQL')]);
         assert.deepEqual(filter.names, ['Python', 'SQL']);
     });
+
+    test('the last topic left is played, even if it was switched off before', () => {
+        const filter = new TopicFilter();
+        const [first = choice('A?', 'Netze')] = cards;
+        filter.update([first, choice('D?', 'SQL')]);
+        filter.toggle('Netze');
+        filter.update([first]);
+        assert.deepEqual(questionsOf(filter.apply([first])), ['A?']);
+    });
 });
 
 describe('the time for a question', () => {

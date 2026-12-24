@@ -49,7 +49,10 @@ export class TopicFilter {
         return this.#counts.size > 0 && this.#selected.size === this.#counts.size;
     }
 
-    /** New topics are selected, those the teacher has seen already stay as they are. */
+    /**
+     * New topics are selected, those the teacher has seen already stay as they
+     * are. A single topic is no choice and not shown as one, so it is selected.
+     */
     update(cards: readonly QuizCard[]): void {
         const before = this.#counts;
         const counts = new Map<Topic, number>();
@@ -59,7 +62,9 @@ export class TopicFilter {
         }
         this.#counts = counts;
         this.#selected = new Set(
-            [...counts.keys()].filter((topic) => !before.has(topic) || this.#selected.has(topic))
+            [...counts.keys()].filter(
+                (topic) => counts.size === 1 || !before.has(topic) || this.#selected.has(topic)
+            )
         );
     }
 
