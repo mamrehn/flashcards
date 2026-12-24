@@ -64,7 +64,8 @@ export class CardTable {
             this.#confidence.reset(asksConfidence() && !data.progress.isSitting(card));
         }, pile);
         this.flipCard.onceSettled(() => {
-            this.#focusFront();
+            // Who was quicker than the card is reading the result already.
+            if (!this.flipCard.isTurned) this.#focusFront();
         });
     }
 

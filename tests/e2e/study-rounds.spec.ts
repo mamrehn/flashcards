@@ -56,6 +56,33 @@ test('undo on the results screen does not log the session twice', async ({ devic
     expect(await sessions(page)).toEqual([1]);
 });
 
+test('who answers while the card is landing is not sent back to the answer field', async ({
+    device,
+}) => {
+    const page = await openDeck(device, [
+        { question: 'Wie viele Beine hat eine Spinne?', answer: '8' },
+    ]);
+    await page.fill('#user-answer-input', '8');
+    await page.click('#show-answer');
+    await expect(page.locator('#next-card')).toBeFocused();
+
+    // Undo brings the card back, and the answer is there just before it lands.
+    // The field then took the focus from "Weiter": Enter did nothing, and a
+    // phone opened its keyboard above the result.
+    const card = page.locator('#flip-card');
+    await card.evaluate(async (element) => {
+        const { document } = globalThis;
+        document.querySelector<HTMLElement>('#undo-btn')?.click();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const field = document.querySelector<HTMLInputElement>('#user-answer-input');
+        if (field) field.value = '8';
+        document.querySelector<HTMLElement>('#show-answer')?.click();
+        element.dispatchEvent(new AnimationEvent('animationend'));
+    });
+    await expect(card).toHaveClass(/flipped/);
+    expect(await page.evaluate(() => globalThis.document.activeElement?.id)).toBe('next-card');
+});
+
 /** The number key shown on a matching tile. */
 async function tileKey(page: Page, side: 'left' | 'right', text: string): Promise<string> {
     const tile = page.locator(`#matching-${side}-col .matching-item`, { hasText: text });
