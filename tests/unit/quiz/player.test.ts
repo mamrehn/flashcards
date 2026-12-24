@@ -9,7 +9,12 @@ import {
     PEOPLE,
 } from '../../../src/quiz/avatar.ts';
 import { randomPlayerName } from '../../../src/quiz/host/random-names.ts';
-import { byTopic, countScored, type OwnRound } from '../../../src/quiz/player/own-rounds.ts';
+import {
+    byTopic,
+    countScored,
+    type OwnRound,
+    parseRounds,
+} from '../../../src/quiz/player/own-rounds.ts';
 import { type Verdict, verdictLine, verdictOn } from '../../../src/quiz/player/verdict.ts';
 import type { Solution } from '../../../src/quiz/scoring.ts';
 import { formatPoints, placesUpText, pointsText } from '../../../src/quiz/wording.ts';
@@ -55,6 +60,16 @@ test('own results by topic: partly right counts like fully right', () => {
             ['Netze', 2],
         ]
     );
+});
+
+test('own results from storage: what is not well-formed is left out', () => {
+    const round: OwnRound = { index: 1, topics: ['Netze'], state: 'part' };
+    assert.deepEqual(parseRounds([round]), [round]);
+    assert.deepEqual(parseRounds([null, 1, { ...round, state: 'old' }, { index: 2 }, round]), [
+        round,
+    ]);
+    assert.deepEqual(parseRounds([{ ...round, topics: ['Netze', null, 3] }]), [round]);
+    for (const broken of [undefined, null, 'x', {}]) assert.deepEqual(parseRounds(broken), []);
 });
 
 describe('the figure of a player', () => {

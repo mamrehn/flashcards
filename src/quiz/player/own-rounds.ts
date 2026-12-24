@@ -3,6 +3,7 @@
  *
  * @pure
  */
+import { isPlainObject } from '../../shared/json.ts';
 import type { Verdict } from './verdict.ts';
 
 export interface OwnRound {
@@ -23,6 +24,24 @@ export const ROUND_STATES: Readonly<Record<Verdict, OwnRound['state']>> = {
     incorrect: 'open',
     none: 'open',
 };
+
+const STATES: ReadonlySet<unknown> = new Set(Object.values(ROUND_STATES));
+const isState = (value: unknown): value is OwnRound['state'] => STATES.has(value);
+
+function parseRound(value: unknown): OwnRound | null {
+    if (!isPlainObject(value)) return null;
+    const { index, topics, state } = value;
+    return typeof index === 'number' && Array.isArray(topics) && isState(state)
+        ? { index, topics: topics.filter((topic) => typeof topic === 'string'), state }
+        : null;
+}
+
+/** From storage: an older version of the page may have written it. */
+export function parseRounds(value: unknown): OwnRound[] {
+    return Array.isArray(value)
+        ? value.map((round) => parseRound(round)).filter((round) => round !== null)
+        : [];
+}
 
 /**
  * How many brought points. Fully and partly right count the same: a student

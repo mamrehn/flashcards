@@ -4,7 +4,7 @@
  */
 import { isPlainObject } from '../../shared/json.ts';
 import { tabStorage } from '../../shared/storage.ts';
-import type { OwnRound } from './own-rounds.ts';
+import { type OwnRound, parseRounds } from './own-rounds.ts';
 
 const KEY = 'quiz_player_history';
 
@@ -21,8 +21,7 @@ export class History {
         this.#roomId = roomId;
         const saved = tabStorage.readJson(KEY);
         const isOfRoom = isPlainObject(saved) && saved['roomId'] === roomId;
-        // Written by this app, in this tab.
-        this.#rounds = isOfRoom ? (saved['rounds'] as OwnRound[]) : [];
+        this.#rounds = isOfRoom ? parseRounds(saved['rounds']) : [];
     }
 
     add(round: OwnRound): void {
