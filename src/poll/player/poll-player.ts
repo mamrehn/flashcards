@@ -184,7 +184,14 @@ export class PollPlayer {
         return isWaiting;
     }
 
-    #onQuestion({ question, options, anonymous, remaining, ...message }: QuestionMessage): void {
+    #onQuestion({
+        question,
+        options,
+        anonymous,
+        duration,
+        remaining,
+        ...message
+    }: QuestionMessage): void {
         const meta = decodeMeta(options[0]);
         if (!meta) {
             showMessage('Dieser Raum ist keine Umfrage. Bitte tritt über quiz.html bei.', 'error');
@@ -208,7 +215,7 @@ export class PollPlayer {
         showPlayerStep('player-vote');
         this.#voteView.show(ballot);
         const seconds = remaining === null ? 0 : Math.max(MIN_SECONDS, remaining);
-        this.#voteView.startCountdown(seconds, () => {
+        this.#voteView.startCountdown(seconds, Math.max(0, duration - seconds), () => {
             // What is chosen counts, also without the last tap.
             if (!ballot.isSent && ballot.picks.length > 0) this.#submitVote();
         });

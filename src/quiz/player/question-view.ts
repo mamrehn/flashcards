@@ -24,11 +24,14 @@ const LONG_QUESTION = 110;
 /** The button draws attention to itself when so little time is left. */
 const LAST_MS = 3000;
 
+function showLastSeconds(remainingMs: number): void {
+    elements.submit.classList.toggle('pulse-cta', remainingMs <= LAST_MS);
+}
+
 export class QuestionView {
-    readonly #countdown = new Countdown({
-        bar: byId('player-timer-bar', HTMLElement),
-        seconds: byId('player-timer-seconds', HTMLElement),
-    });
+    readonly #countdown = new Countdown(byId('player-timer-bar', HTMLElement));
+    /** When the question began, on this phone's own clock. Null once it is over. */
+    #beganAt: number | null = null;
     #input: AnswerInput | null = null;
 
     constructor(onSubmit: () => void) {
@@ -57,13 +60,14 @@ export class QuestionView {
         this.#showSubmit();
     }
 
-    startCountdown(seconds: number, onEnd: () => void): void {
-        this.#countdown.start(seconds, {
-            onTick: (remainingMs) => {
-                elements.submit.classList.toggle('pulse-cta', remainingMs <= LAST_MS);
-            },
-            onEnd,
-        });
+    /** How long the question has been here, as far as this phone knows. */
+    get secondsGone(): number {
+        return this.#beganAt === null ? 0 : (Date.now() - this.#beganAt) / 1000;
+    }
+
+    startCountdown(seconds: number, secondsGone: number, onEnd: () => void): void {
+        this.#beganAt = Date.now() - secondsGone * 1000;
+        this.#countdown.start(seconds, { onTick: showLastSeconds, onEnd }, secondsGone);
     }
 
     /** Nothing more to change: the answer is on its way, or the time is over. */
@@ -81,6 +85,7 @@ export class QuestionView {
 
     /** The round is over: the time does not matter any more. */
     stop(): void {
+        this.#beganAt = null;
         this.#countdown.stop();
     }
 

@@ -1,5 +1,5 @@
 /** Live quiz (quiz.html): restarts, reloads and lost connections in the middle of a lesson. */
-import { dropConnection, expect, test } from './fixtures.ts';
+import { dropConnection, expect, filled, test } from './fixtures.ts';
 import { answer, greeting, hostQuiz, joinQuiz, openRoom } from './quiz-classroom.ts';
 
 test('a reload of the host keeps the class; the deck is loaded once more', async ({ device }) => {
@@ -159,6 +159,46 @@ test('a connection lost before the server has answered the join is tried again',
     await expect(host.locator('#players-list .player-name')).toHaveText(['Mia']);
 });
 
+test('the time is a bar that fills, and goes on where it was after a dropout', async ({
+    device,
+    relay,
+}) => {
+    const { host, code } = await hostQuiz(device);
+    const mia = await joinQuiz(device, code, 'Mia');
+    await host.click('#start-questions-btn');
+    await expect(mia.locator('#player-question')).toBeVisible();
+    const own = mia.locator('#player-timer-bar');
+    const bars = [host.locator('#timer-bar'), own];
+    for (const bar of bars) expect(await filled(bar)).toBeLessThan(20);
+
+    await mia.waitForTimeout(4000);
+    for (const bar of bars) expect(await filled(bar)).toBeGreaterThan(18);
+    await expect(mia.locator('.phone-timer .timer-track')).toHaveAttribute(
+        'aria-label',
+        /^Zeit: \d+ von (1[5-9]|20) Sekunden$/
+    );
+
+    await test.step('after a reload', async () => {
+        const before = await filled(own);
+        await mia.reload();
+        await expect(mia.locator('#player-question')).toBeVisible();
+        expect(await filled(own)).toBeGreaterThanOrEqual(before);
+    });
+
+    await test.step('after a restart of the relay', async () => {
+        const options = mia.locator('#player-question .option-btn');
+        await options.evaluateAll((buttons: HTMLElement[]) => {
+            for (const button of buttons) button.dataset['stale'] = '1';
+        });
+        const before = await filled(own);
+        await relay.restart();
+        await expect(options.and(mia.locator(':not([data-stale])')).first()).toBeVisible({
+            timeout: 30_000,
+        });
+        expect(await filled(own)).toBeGreaterThanOrEqual(before);
+    });
+});
+
 test('leaving during a question: its countdown does not run on', async ({ device }) => {
     const { host, code } = await hostQuiz(device);
     const mia = await joinQuiz(device, code, 'Mia');
@@ -168,10 +208,10 @@ test('leaving during a question: its countdown does not run on', async ({ device
         globalThis.testSockets.at(-1)?.send(JSON.stringify({ type: 'terminate' }));
     });
     await expect(mia.locator('#player-btn')).toBeVisible();
-    const seconds = mia.locator('#player-timer-seconds');
-    const before = await seconds.textContent();
+    const bar = mia.locator('#player-timer-bar');
+    const before = await filled(bar);
     await mia.waitForTimeout(1500);
-    expect(await seconds.textContent()).toBe(before);
+    expect(await filled(bar)).toBe(before);
     const states = await mia.evaluate(() =>
         globalThis.testSockets.map(({ readyState }) => readyState)
     );

@@ -25,10 +25,7 @@ const elements = {
 
 type Answers = readonly (readonly number[])[];
 
-export const boardCountdown = new Countdown({
-    bar: byId('timer-bar', HTMLElement),
-    seconds: byId('timer-seconds', HTMLElement),
-});
+export const boardCountdown = new Countdown(byId('timer-bar', HTMLElement));
 
 addEventListener('resize', () => {
     if (isScreenShown('host-question-display')) fitStage(elements.board);

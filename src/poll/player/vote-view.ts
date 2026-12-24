@@ -8,7 +8,6 @@ import type { Ballot, Choice } from './ballot.ts';
 const elements = {
     timer: byId('player-timer-container', HTMLElement),
     timerBar: byId('player-timer-bar', HTMLElement),
-    timerSeconds: byId('player-timer-seconds', HTMLElement),
     question: byId('player-question-text', HTMLElement),
     hint: byId('player-vote-hint', HTMLElement),
     options: byId('rank-options', HTMLElement),
@@ -39,10 +38,7 @@ function summaryOf({ chosen, maxPicks, options }: Ballot): string {
 }
 
 export class VoteView {
-    readonly #countdown = new Countdown({
-        bar: elements.timerBar,
-        seconds: elements.timerSeconds,
-    });
+    readonly #countdown = new Countdown(elements.timerBar);
     readonly #onChange: (ballot: Ballot) => void;
     #ballot: Ballot | null = null;
 
@@ -85,10 +81,13 @@ export class VoteView {
         elements.summary.textContent = summaryOf(ballot);
     }
 
-    /** @param seconds - 0 without a time limit */
-    startCountdown(seconds: number, onEnd: () => void): void {
+    /**
+     * @param seconds - 0 without a time limit
+     * @param secondsGone - before a reload
+     */
+    startCountdown(seconds: number, secondsGone: number, onEnd: () => void): void {
         setHidden(elements.timer, seconds === 0);
-        if (seconds > 0) this.#countdown.start(seconds, { onEnd });
+        if (seconds > 0) this.#countdown.start(seconds, { onEnd }, secondsGone);
         else this.#countdown.stop();
     }
 

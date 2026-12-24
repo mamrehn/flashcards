@@ -195,6 +195,8 @@ export class QuizPlayer {
     }
 
     #onQuestion(message: QuestionMessage): void {
+        // Sent again after a lost connection: the phone still shows it.
+        const isSameRound = this.#question?.message.index === message.index;
         this.#question = { message, sending: message.alreadySubmitted ? 'sent' : 'open' };
         this.#resultView.clear();
         this.#questionView.show(message);
@@ -204,9 +206,16 @@ export class QuizPlayer {
             this.#questionView.lock(true);
             return;
         }
-        this.#questionView.startCountdown(message.remaining ?? message.duration, () =>
-            this.#onTimeUp()
+        const seconds = message.remaining ?? message.duration;
+        // A host that lost its connection sends only the time left as `duration`:
+        // then the phone itself knows how much is behind it.
+        const secondsGone = Math.max(
+            message.duration - seconds,
+            isSameRound ? this.#questionView.secondsGone : 0
         );
+        this.#questionView.startCountdown(seconds, secondsGone, () => {
+            this.#onTimeUp();
+        });
     }
 
     /** @returns whether the answer went out */

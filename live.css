@@ -605,22 +605,10 @@ body {
 }
 
 .timer-track > div {
-    width: 100%;
+    width: 0;
     height: 100%;
     border-radius: inherit;
     background: var(--mode);
-}
-
-.timer-seconds {
-    font-size: calc(76 * var(--u));
-    font-weight: 700;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-}
-
-.stage .timer-seconds {
-    min-width: 2ch;
 }
 
 /* The code, filling the screen */
@@ -760,11 +748,6 @@ body.player-in-game .header :is(.back-link, .header-title) {
 .phone-timer .timer-track {
     height: 12px;
     border-radius: 3px;
-}
-
-.phone .timer-seconds {
-    min-width: 1.3em;
-    font-size: 1.625rem;
 }
 
 .submit-bar {

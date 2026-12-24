@@ -8,7 +8,13 @@
  *   classroom. Errors on a page and native dialogs (an `alert` of injected
  *   script) fail the test.
  */
-import { type BrowserContext, expect, type Page, test as base } from '@playwright/test';
+import {
+    type BrowserContext,
+    expect,
+    type Locator,
+    type Page,
+    test as base,
+} from '@playwright/test';
 import { startRelay, stopRelay } from '../helpers/relay.ts';
 
 export { expect } from '@playwright/test';
@@ -102,3 +108,7 @@ export const test = base.extend<{ relay: TestRelay; device: Device }>({
         expect(errors, 'pages must not log errors or open native dialogs').toEqual([]);
     },
 });
+
+/** How far a time bar is filled, in percent. */
+export const filled = (bar: Locator): Promise<number> =>
+    bar.evaluate((element: HTMLElement) => Number.parseFloat(element.style.width));

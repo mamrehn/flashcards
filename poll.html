@@ -270,10 +270,14 @@
                                 >0</span
                             ><span class="sr-only">haben abgestimmt</span></span
                         >
-                        <div class="timer-track" id="host-timer-container">
+                        <div
+                            class="timer-track"
+                            role="img"
+                            aria-label="Zeit"
+                            id="host-timer-container"
+                        >
                             <div id="host-timer-bar"></div>
                         </div>
-                        <span id="host-timer-seconds" class="timer-seconds"></span>
                         <button id="end-vote-btn" class="push-quiet">Umfrage beenden</button>
                     </div>
                 </section>
@@ -342,8 +346,9 @@
 
                 <div id="player-vote" class="phone hidden">
                     <div class="phone-timer" id="player-timer-container">
-                        <div class="timer-track"><div id="player-timer-bar"></div></div>
-                        <span id="player-timer-seconds" class="timer-seconds"></span>
+                        <div class="timer-track" role="img" aria-label="Zeit">
+                            <div id="player-timer-bar"></div>
+                        </div>
                     </div>
                     <h1 id="player-question-text" aria-live="polite"></h1>
                     <p id="player-vote-hint"></p>

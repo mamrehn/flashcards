@@ -15,7 +15,6 @@ const elements = {
     involved: byId('host-total-players', HTMLElement),
     timer: byId('host-timer-container', HTMLElement),
     timerBar: byId('host-timer-bar', HTMLElement),
-    timerSeconds: byId('host-timer-seconds', HTMLElement),
     resultQuestion: byId('host-reveal-question', HTMLElement),
     result: byId('host-podium-list', HTMLElement),
     turnout: byId('host-reveal-turnout', HTMLElement),
@@ -25,7 +24,7 @@ const elements = {
 /** So many places need room: a longer question gets a smaller type size. */
 const MANY_PLACES = 5;
 
-const countdown = new Countdown({ bar: elements.timerBar, seconds: elements.timerSeconds });
+const countdown = new Countdown(elements.timerBar);
 
 /** No counts per option: they would sway those who have not voted yet. */
 export function showVote(vote: Vote, present: readonly Voter[]): void {
@@ -50,7 +49,6 @@ export function showTurnout(vote: Vote, present: readonly Voter[]): void {
 /** @param seconds - 0 without a time limit */
 export function startCountdown(seconds: number, onEnd: () => void): void {
     setHidden(elements.timer, seconds === 0);
-    elements.timerSeconds.textContent = '';
     if (seconds > 0) countdown.start(seconds, { onEnd });
     else countdown.stop();
 }

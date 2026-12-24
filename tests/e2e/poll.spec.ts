@@ -4,7 +4,7 @@
  * representative depends on.
  */
 import type { Locator, Page } from '@playwright/test';
-import { type Device, dropConnection, expect, test } from './fixtures.ts';
+import { type Device, dropConnection, expect, filled, test } from './fixtures.ts';
 
 interface HostedPoll {
     readonly host: Page;
@@ -192,9 +192,12 @@ test('a timed vote that ended early cannot close the next vote', async ({ device
     await host.click('#start-vote-btn');
     for (const page of voters) await expect(page.locator('#player-vote')).toBeVisible();
 
-    // The countdown runs out; its grace period (5 s) lets late ballots in.
-    // Both vote inside it, so the vote ends early.
+    // The time bars fill up; the grace period after it (5 s) lets late ballots
+    // in. Both vote inside it, so the vote ends early.
+    const bars = [host.locator('#host-timer-bar'), first.locator('#player-timer-bar')];
+    for (const bar of bars) expect(await filled(bar)).toBeLessThan(60);
     await host.waitForTimeout(5500);
+    for (const bar of bars) expect(await filled(bar)).toBe(100);
     for (const page of voters) {
         await page.locator('#rank-options button').first().click();
         await page.click('#submit-vote-btn');
