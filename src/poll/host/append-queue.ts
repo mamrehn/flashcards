@@ -16,7 +16,9 @@ export const HOST_APPEND_INTERVAL_MS = 500;
 export class AppendQueue {
     readonly #send: (option: string) => boolean;
     readonly #waiting: string[] = [];
-    readonly #pause = new Timeout();
+    /** Runs from the first name on; at its end the next batch may go. */
+    readonly #interval = new Timeout();
+    #sentInInterval = 0;
 
     /** @param send - returns false while there is no connection */
     constructor(send: (option: string) => boolean) {
@@ -33,21 +35,24 @@ export class AppendQueue {
      * and the others bit by bit. Without a connection they wait for the next call.
      */
     flush(): void {
-        if (this.#pause.isPending) return;
-        for (let sent = 0; sent < HOST_APPEND_BATCH; sent++) {
+        while (this.#sentInInterval < HOST_APPEND_BATCH) {
             const [option] = this.#waiting;
             if (option === undefined || !this.#send(option)) return;
             this.#waiting.shift();
+            this.#sentInInterval++;
+            if (!this.#interval.isPending) this.#startInterval();
         }
-        if (this.#waiting.length === 0) return;
-        this.#pause.start(() => {
-            this.flush();
-        }, HOST_APPEND_INTERVAL_MS);
     }
 
     /** The options of one vote must not end up in the next one. */
     clear(): void {
         this.#waiting.length = 0;
-        this.#pause.cancel();
+    }
+
+    #startInterval(): void {
+        this.#interval.start(() => {
+            this.#sentInInterval = 0;
+            this.flush();
+        }, HOST_APPEND_INTERVAL_MS);
     }
 }
