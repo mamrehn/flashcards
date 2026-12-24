@@ -4,6 +4,9 @@ quiz-config.js
 # Node modules (if using npm locally)
 node_modules/
 
+# Built site (npm run build).
+dist/
+
 # IDE files
 .vscode/
 .idea/
@@ -34,6 +37,3 @@ _*.json
 test-results/
 playwright-report/
 blob-report/
-
-# Built site (npm run build).
-dist/
