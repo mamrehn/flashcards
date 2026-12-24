@@ -115,6 +115,16 @@ what was actually corrected, it says _derived_.
 - **Ask:** is this delay an accident, or is it there for a reason? Ask before
   you remove it.
 
+### 1.10 Time fills up, it does not run out
+
+- **Case:** The time for a question was a bar that ran empty, with the seconds
+  counting down beside it. That says something bad is about to happen. Now the
+  bar fills like every other progress in the app, on the board and on the
+  phone, and the number is gone. After a lost connection it goes on where it
+  was.
+- **Learned:** the same fact can be shown as a loss or as progress.
+- **Ask:** does this show how far I have come, or what is being taken from me?
+
 ---
 
 ## 2. Tasks and content
