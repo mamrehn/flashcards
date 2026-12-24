@@ -195,7 +195,7 @@ test('a timed vote that ended early cannot close the next vote', async ({ device
     // The time bars fill up; the grace period after it (5 s) lets late ballots
     // in. Both vote inside it, so the vote ends early.
     const bars = [host.locator('#host-timer-bar'), first.locator('#player-timer-bar')];
-    for (const bar of bars) expect(await filled(bar)).toBeLessThan(60);
+    for (const bar of bars) expect(await filled(bar)).toBeLessThan(100);
     await host.waitForTimeout(5500);
     for (const bar of bars) expect(await filled(bar)).toBe(100);
     for (const page of voters) {

@@ -42,9 +42,22 @@ interface DeviceOptions {
 
 export type Device = (label: string, options?: DeviceOptions) => Promise<Page>;
 
-/** Missing music, and what a test breaks on purpose: the line, or the storage. */
-const EXPECTED_NOISE =
-    /favicon|404|ERR_CONNECTION_REFUSED|WebSocket connection to|QuotaExceededError/;
+/**
+ * Missing music, and what a test breaks on purpose: the line, or the storage.
+ * Every browser has words of its own for it, and Safari mentions some things
+ * that are fine, like a setting for the keyboard of Android.
+ */
+const EXPECTED_NOISE = new RegExp(
+    [
+        'favicon|404',
+        'ERR_CONNECTION_REFUSED|WebSocket connection to',
+        'establish a connection to the server at ws:|WebSocket error: Event',
+        'Could not save',
+        'interactive-widget',
+        // The card fits itself once more in the next frame.
+        'ResizeObserver loop completed',
+    ].join('|')
+);
 
 function prepareLivePage(url: string): void {
     class RememberedSocket extends WebSocket {

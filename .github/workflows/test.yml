@@ -48,9 +48,14 @@ jobs:
             - name: All checks
               run: npm run check
 
+    # Chrome, Firefox and Safari (every browser on an iPhone) work differently.
     e2e:
-        name: End-to-end tests (Chromium)
+        name: End-to-end tests (${{ matrix.browser }})
         runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                browser: [chromium, firefox, webkit]
         steps:
             - name: Checkout repository
               uses: actions/checkout@v7
@@ -76,24 +81,26 @@ jobs:
               uses: actions/cache@v6
               with:
                   path: ~/.cache/ms-playwright
-                  key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+                  key: playwright-${{ matrix.browser }}-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
-            - name: Install Chromium
+            - name: Install the browser
               if: steps.playwright-cache.outputs.cache-hit != 'true'
-              run: npx playwright install --with-deps chromium
+              run: npx playwright install --with-deps ${{ matrix.browser }}
 
-            - name: Install Chromium system dependencies
+            - name: Install the system dependencies of the browser
               if: steps.playwright-cache.outputs.cache-hit == 'true'
-              run: npx playwright install-deps chromium
+              run: npx playwright install-deps ${{ matrix.browser }}
 
             - name: End-to-end tests
-              run: npm run test:e2e
+              run: |
+                  npm run build
+                  npx playwright test --project=${{ matrix.browser }}
 
             - name: Upload report and traces
               if: failure()
               uses: actions/upload-artifact@v7
               with:
-                  name: playwright-report
+                  name: playwright-report-${{ matrix.browser }}
                   path: |
                       playwright-report/
                       test-results/

@@ -143,7 +143,7 @@ Live rounds play the multiple-choice and matching cards of a deck (free-text car
 | [server/](server/)                                                                                                                                                     | WebSocket relay (Node.js, deployed to Fly.io)                                                   |
 | [decks/](decks/)                                                                                                                                                       | Sample decks and generated `library.json` manifest                                              |
 | [scripts/](scripts/)                                                                                                                                                   | Build, development server, checks, library manifest                                             |
-| [tests/](tests/)                                                                                                                                                       | `unit/` runs in Node, `e2e/` in Chromium                                                        |
+| [tests/](tests/)                                                                                                                                                       | `unit/` runs in Node, `e2e/` in browsers                                                        |
 | [vendor/](vendor/)                                                                                                                                                     | Self-hosted third-party libraries                                                               |
 | [.github/workflows/](.github/workflows/)                                                                                                                               | CI: tests, deployment of site and relay                                                         |
 
@@ -162,13 +162,14 @@ npm run unused                   # unused files, exports and dependencies (knip)
 npm test                         # unit tests (node --test)
 npx playwright install chromium  # once: browser for the end-to-end tests
 npm run test:e2e                 # quiz, poll, library and study flows in Chromium
+npm run format                   # Prettier, for the files that belong to the project
 ```
 
 The development server leaves out the service worker, which would show the previous version of a page first. To try it, run `npm run build` and `npm run preview`.
 
 For a relay on your own computer, see [server/README.md](server/README.md).
 
-Every push and pull request runs all of this ([.github/workflows/test.yml](.github/workflows/test.yml)); on `main` both deploy workflows run the same tests first and only deploy when they pass. A pre-commit hook lints and formats staged files.
+Every push and pull request runs all of this ([.github/workflows/test.yml](.github/workflows/test.yml)), the end-to-end tests also in the engines of Firefox and Safari; on `main` both deploy workflows run the same tests first and only deploy when they pass. A pre-commit hook lints and formats staged files.
 
 Commits on `main` trigger [.github/workflows/deploy-site.yml](.github/workflows/deploy-site.yml), which builds the site and publishes `dist/` on GitHub Pages. Commits under [server/](server/) trigger [.github/workflows/deploy-server.yml](.github/workflows/deploy-server.yml) to redeploy the Fly.io relay.
 

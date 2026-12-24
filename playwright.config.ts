@@ -1,7 +1,8 @@
 /**
  * End-to-end tests (tests/e2e/*.spec.ts): real browsers against the built site
- * and a local relay. Run with `npm run test:e2e`; the first time on a computer
- * `npx playwright install chromium` fetches the browser.
+ * and a local relay. `npm run test:e2e` runs them in Chromium; the first time on
+ * a computer `npx playwright install chromium` fetches the browser. GitHub runs
+ * them in the engines of Firefox and Safari (iPhones) as well.
  */
 import { defineConfig, devices } from '@playwright/test';
 
@@ -22,9 +23,12 @@ export default defineConfig({
     use: {
         baseURL: `http://127.0.0.1:${PORT}`,
         trace: 'retain-on-failure',
-        ...devices['Desktop Chrome'],
     },
-    projects: [{ name: 'chromium' }],
+    projects: [
+        { name: 'chromium', use: devices['Desktop Chrome'] },
+        { name: 'firefox', use: devices['Desktop Firefox'] },
+        { name: 'webkit', use: devices['Desktop Safari'] },
+    ],
     webServer: {
         command: `node scripts/serve-dist.ts ${PORT}`,
         url: `http://127.0.0.1:${PORT}/index.html`,
