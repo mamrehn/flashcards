@@ -2,7 +2,8 @@
  * Keeps the own results for this tab, so a reload does not lose them. Nothing
  * of it is sent.
  */
-import { isPlainObject, parseJson } from '../../shared/json.ts';
+import { isPlainObject } from '../../shared/json.ts';
+import { tabStorage } from '../../shared/storage.ts';
 import type { OwnRound } from './own-rounds.ts';
 
 const KEY = 'quiz_player_history';
@@ -18,24 +19,15 @@ export class History {
     /** Takes up what this tab has kept of the room. */
     open(roomId: string): void {
         this.#roomId = roomId;
-        try {
-            const saved = parseJson(sessionStorage.getItem(KEY) ?? '');
-            const isOfRoom = isPlainObject(saved) && saved['roomId'] === roomId;
-            // Written by this app, in this tab.
-            this.#rounds = isOfRoom ? (saved['rounds'] as OwnRound[]) : [];
-        } catch {
-            this.#rounds = []; // private mode
-        }
+        const saved = tabStorage.readJson(KEY);
+        const isOfRoom = isPlainObject(saved) && saved['roomId'] === roomId;
+        // Written by this app, in this tab.
+        this.#rounds = isOfRoom ? (saved['rounds'] as OwnRound[]) : [];
     }
 
     add(round: OwnRound): void {
         this.#rounds = [...this.#rounds.filter(({ index }) => index !== round.index), round];
-        try {
-            const kept = { roomId: this.#roomId, rounds: this.#rounds };
-            sessionStorage.setItem(KEY, JSON.stringify(kept));
-        } catch {
-            /* private mode */
-        }
+        tabStorage.writeJson(KEY, { roomId: this.#roomId, rounds: this.#rounds });
     }
 
     clear(): void {

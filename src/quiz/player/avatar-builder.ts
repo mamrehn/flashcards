@@ -1,6 +1,7 @@
 /** Builds the own figure: the jobs in a ring around it, the person below. */
 import { byId, make, makeButton } from '../../shared/dom.ts';
-import { isPlainObject, parseJson } from '../../shared/json.ts';
+import { isPlainObject } from '../../shared/json.ts';
+import { browserStorage } from '../../shared/storage.ts';
 import {
     type Avatar,
     avatarEmoji,
@@ -24,22 +25,14 @@ const isPartOf = (parts: readonly FigurePart[], id: unknown): id is string =>
     parts.some((part) => part.id === id);
 
 function loadAvatar(): Avatar {
-    try {
-        const saved = parseJson(localStorage.getItem(KEY) ?? '');
-        if (!isPlainObject(saved) || !isPartOf(PEOPLE, saved['base'])) return DEFAULT_AVATAR;
-        const { base, accessory } = saved;
-        return { person: base, job: isPartOf(JOBS, accessory) ? accessory : null };
-    } catch {
-        return DEFAULT_AVATAR; // private mode
-    }
+    const saved = browserStorage.readJson(KEY);
+    if (!isPlainObject(saved) || !isPartOf(PEOPLE, saved['base'])) return DEFAULT_AVATAR;
+    const { base, accessory } = saved;
+    return { person: base, job: isPartOf(JOBS, accessory) ? accessory : null };
 }
 
 function saveAvatar({ person, job }: Avatar): void {
-    try {
-        localStorage.setItem(KEY, JSON.stringify({ base: person, accessory: job }));
-    } catch {
-        /* private mode */
-    }
+    browserStorage.writeJson(KEY, { base: person, accessory: job });
 }
 
 /** A button for one part, and what it stands for. */

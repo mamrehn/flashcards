@@ -11,6 +11,7 @@ import type {
 } from '../../../server/src/protocol.ts';
 import { byId, make, makeButton, setHidden } from '../../shared/dom.ts';
 import { icon } from '../../shared/icons.ts';
+import { browserStorage } from '../../shared/storage.ts';
 import { Timeout } from '../../shared/timeout.ts';
 import { isMusicChoice, MUSIC_CHOICES } from '../music-themes.ts';
 import type { MusicPlayer } from './music/music-player.ts';
@@ -27,20 +28,8 @@ const DEFAULT_LOBBY_MUSIC: MusicChoice = 'modern_minimal';
 const MAX_WAIT_MS = 1000;
 
 function loadLobbyMusic(): MusicChoice {
-    try {
-        const saved = localStorage.getItem(LOBBY_MUSIC_KEY);
-        return isMusicChoice(saved) ? saved : DEFAULT_LOBBY_MUSIC;
-    } catch {
-        return DEFAULT_LOBBY_MUSIC; // private mode
-    }
-}
-
-function saveLobbyMusic(choice: MusicChoice): void {
-    try {
-        localStorage.setItem(LOBBY_MUSIC_KEY, choice);
-    } catch {
-        /* private mode */
-    }
+    const saved = browserStorage.read(LOBBY_MUSIC_KEY);
+    return isMusicChoice(saved) ? saved : DEFAULT_LOBBY_MUSIC;
 }
 
 /** One choice: a tap plays it in the waiting room, the bar shows the votes. */
@@ -80,7 +69,7 @@ export class MusicVote {
     readonly #buttons = MUSIC_CHOICES.map((choice) => ({
         id: choice.id,
         view: new VoteButton(choice, () => {
-            saveLobbyMusic(choice.id);
+            browserStorage.write(LOBBY_MUSIC_KEY, choice.id);
             this.#playInLobby(choice.id);
         }),
     }));

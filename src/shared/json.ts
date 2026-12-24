@@ -16,7 +16,7 @@ const POLLUTING_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
  * The same JSON value without the keys that reach into an object's prototype.
  * For everything that comes from a file or from storage.
  */
-export function withoutPollutingKeys(value: unknown): unknown {
+function withoutPollutingKeys(value: unknown): unknown {
     if (Array.isArray(value)) return value.map((item) => withoutPollutingKeys(item));
     if (!isPlainObject(value)) return value;
     return Object.fromEntries(

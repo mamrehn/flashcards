@@ -30,7 +30,7 @@ const DECK_WORDS: readonly (readonly [RegExp, DeckSign])[] = [
 ];
 
 /** "Fast" has one tick, "Sitzt" two: the sign alone tells the levels apart. */
-export const LEVEL_ICONS: Readonly<Record<Level, IconName>> = {
+const LEVEL_ICONS: Readonly<Record<Level, IconName>> = {
     0: 'loop',
     1: 'wave',
     2: 'check',

@@ -96,6 +96,8 @@ export function afterAnswer(
 
 const RECENT_WEIGHTS = [0.6, 0.25, 0.15] as const;
 const SCORES_SHARE = 0.7;
+/** Written out: 1 - 0.7 is a little more than 0.3. */
+const FIRMNESS_SHARE = 0.3;
 
 /**
  * How well a card is known right now, from 0 to 1: how the last answers went
@@ -112,7 +114,7 @@ export function knowledgeOf(progress: CardProgress | undefined): number {
         weights += weight;
     }
     const firmness = Math.min(progress.step / FIRM_STEP, 1);
-    return SCORES_SHARE * (sum / weights) + (1 - SCORES_SHARE) * firmness;
+    return SCORES_SHARE * (sum / weights) + FIRMNESS_SHARE * firmness;
 }
 
 /**

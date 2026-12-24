@@ -1,5 +1,6 @@
 /** Remembers the running room, so a reload comes back into it. */
-import { isPlainObject, parseJson } from '../shared/json.ts';
+import { isPlainObject } from '../shared/json.ts';
+import { browserStorage, tabStorage } from '../shared/storage.ts';
 
 export type Role = 'host' | 'player';
 
@@ -31,54 +32,38 @@ function toSession(value: unknown): LiveSession | null {
     return { role, roomId, sessionId, name: typeof name === 'string' ? name : null };
 }
 
-// Looked up late: in private mode the access itself can throw.
-const tab = (): Storage => sessionStorage;
-const browser = (): Storage => localStorage;
-
 /**
- * Each tab keeps its own session (sessionStorage); a new tab falls back to the
- * last one of the browser (localStorage). A host who joins the own room in a
+ * Each tab keeps its own session; a new tab falls back to the last one of the
+ * browser. A host who joins the own room in a
  * second tab to try it out keeps the host session that way.
  *
  * In private mode there may be no storage at all: playing works, only a reload
  * loses the seat.
  */
 export function createSessionStore({ key, maxAgeMs }: SessionStoreOptions): SessionStore {
-    const read = (storage: () => Storage): LiveSession | null => {
-        try {
-            const saved = parseJson(storage().getItem(key) ?? '');
-            if (!isPlainObject(saved)) return null;
-            if (Date.now() - Number(saved['ts']) <= maxAgeMs) return toSession(saved);
-            storage().removeItem(key);
-        } catch {
-            /* private mode */
-        }
+    const read = (storage: typeof tabStorage): LiveSession | null => {
+        const saved = storage.readJson(key);
+        if (!isPlainObject(saved)) return null;
+        if (Date.now() - Number(saved['ts']) <= maxAgeMs) return toSession(saved);
+        storage.remove(key);
         return null;
     };
 
     return {
-        load: () => read(tab) ?? read(browser),
+        load: () => read(tabStorage) ?? read(browserStorage),
         save(session) {
-            const data = JSON.stringify({ ...session, ts: Date.now() });
-            try {
-                tab().setItem(key, data);
-                if (session.role === 'host' || read(browser)?.role !== 'host') {
-                    browser().setItem(key, data);
-                }
-            } catch {
-                /* private mode */
+            const data = { ...session, ts: Date.now() };
+            tabStorage.writeJson(key, data);
+            if (session.role === 'host' || read(browserStorage)?.role !== 'host') {
+                browserStorage.writeJson(key, data);
             }
         },
         clear() {
-            const own = read(tab);
-            const last = read(browser);
+            const own = read(tabStorage);
+            const last = read(browserStorage);
             const isLast = !own || (own.role === last?.role && own.roomId === last.roomId);
-            try {
-                tab().removeItem(key);
-                if (isLast) browser().removeItem(key);
-            } catch {
-                /* private mode */
-            }
+            tabStorage.remove(key);
+            if (isLast) browserStorage.remove(key);
         },
     };
 }

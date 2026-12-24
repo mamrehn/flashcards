@@ -75,16 +75,23 @@ function sendFile(
         .end(data.subarray(start, end + 1));
 }
 
+interface ServeOptions {
+    /** Runs before each page is sent, e.g. to build it. */
+    readonly beforePage?: () => Promise<void>;
+}
+
 async function answer(
     root: string,
     request: IncomingMessage,
-    response: ServerResponse
+    response: ServerResponse,
+    { beforePage }: ServeOptions
 ): Promise<void> {
     const file = resolveFile(root, request.url ?? '/');
     if (!file) {
         response.writeHead(400).end();
         return;
     }
+    if (file.endsWith('.html')) await beforePage?.();
     let data: Buffer;
     try {
         data = await readFile(file);
@@ -96,12 +103,11 @@ async function answer(
 }
 
 /** Only this computer can reach it. */
-export function serveDirectory(root: string, port: number): Server {
-    return createServer((request, response) => void answer(root, request, response)).listen(
-        port,
-        '127.0.0.1',
-        () => {
-            console.log(`Serving ${root} on http://127.0.0.1:${port}`);
-        }
-    );
+export function serveDirectory(root: string, port: number, options: ServeOptions = {}): Server {
+    const server = createServer((request, response) => {
+        void answer(root, request, response, options);
+    });
+    return server.listen(port, '127.0.0.1', () => {
+        console.log(`Serving ${root} on http://127.0.0.1:${port}`);
+    });
 }

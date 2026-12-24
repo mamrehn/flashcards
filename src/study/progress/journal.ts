@@ -1,6 +1,5 @@
 /** The journal of learning, as saved on this device; see journal-entries.ts. */
-import { parseJson } from '../../shared/json.ts';
-import { readStorage, writeStorage } from '../../shared/storage.ts';
+import { browserStorage } from '../../shared/storage.ts';
 import {
     type Achievements,
     MAX_SESSIONS,
@@ -50,8 +49,6 @@ function withoutLast<T>(
     return index === -1 ? list : list.toSpliced(index, 1);
 }
 
-const read = (key: string): unknown => parseJson(readStorage(key) ?? '');
-
 export class Journal {
     #snapshots: readonly Snapshot[] = [];
     #sessions: readonly SessionEntry[] = [];
@@ -77,10 +74,10 @@ export class Journal {
     }
 
     load(): void {
-        this.#snapshots = parseSnapshots(read(JOURNAL_KEYS.snapshots));
-        this.#sessions = parseSessions(read(JOURNAL_KEYS.sessions));
-        this.#achievements = parseAchievements(read(JOURNAL_KEYS.achievements));
-        this.#examDate = parseDay(readStorage(JOURNAL_KEYS.examDate));
+        this.#snapshots = parseSnapshots(browserStorage.readJson(JOURNAL_KEYS.snapshots));
+        this.#sessions = parseSessions(browserStorage.readJson(JOURNAL_KEYS.sessions));
+        this.#achievements = parseAchievements(browserStorage.readJson(JOURNAL_KEYS.achievements));
+        this.#examDate = parseDay(browserStorage.read(JOURNAL_KEYS.examDate));
     }
 
     startRound(): void {
@@ -110,7 +107,7 @@ export class Journal {
 
     setExamDate(day: string | null): void {
         this.#examDate = day;
-        writeStorage(JOURNAL_KEYS.examDate, day ?? '');
+        browserStorage.write(JOURNAL_KEYS.examDate, day ?? '');
     }
 
     /**
@@ -127,9 +124,9 @@ export class Journal {
 
     #save(): boolean {
         return [
-            writeStorage(JOURNAL_KEYS.snapshots, JSON.stringify(this.#snapshots)),
-            writeStorage(JOURNAL_KEYS.sessions, JSON.stringify(this.#sessions)),
-            writeStorage(JOURNAL_KEYS.achievements, JSON.stringify(this.#achievements)),
+            browserStorage.writeJson(JOURNAL_KEYS.snapshots, this.#snapshots),
+            browserStorage.writeJson(JOURNAL_KEYS.sessions, this.#sessions),
+            browserStorage.writeJson(JOURNAL_KEYS.achievements, this.#achievements),
         ].every(Boolean);
     }
 }

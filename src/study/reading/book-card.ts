@@ -12,7 +12,7 @@ import {
 import { codeText, showCode } from '../../shared/code-view.ts';
 import { make } from '../../shared/dom.ts';
 import { icon } from '../../shared/icons.ts';
-import { plainExplanation } from '../cards/explanations.ts';
+import { plainExplanation } from '../cards/plain-explanation.ts';
 import { describeHistory, type ReadCard } from './reading-order.ts';
 
 function optionList({

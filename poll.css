@@ -331,7 +331,7 @@
     text-wrap: wrap;
 }
 
-/* poll.js sets columns and type size from the number and length of options. */
+/* src/poll/host/board.ts sets columns and type size from the number and length of options. */
 .poll-options {
     display: grid;
     flex: 1 1 0;

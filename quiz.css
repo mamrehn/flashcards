@@ -340,7 +340,7 @@
     padding: calc(8 * var(--u)) calc(24 * var(--u)) calc(8 * var(--u)) calc(34 * var(--u));
 }
 
-/* Set by quiz.js as long as every word fits its box in one piece. */
+/* Set by fit-stage.ts as long as every word fits its box in one piece. */
 .whole-words :is(.option-text, h1, .host-match-item) {
     overflow-wrap: normal;
     hyphens: manual;
@@ -475,7 +475,7 @@
 }
 
 /* Code as an answer: monospace runs wide, so it gets a smaller type. Its lines
-   stay whole as long as the type can shrink (quiz.js: fitStage). */
+   stay whole as long as the type can shrink (fit-stage.ts). */
 .host-options .code {
     font-size: 0.8em;
 }
@@ -497,7 +497,7 @@
     font-size: 0.85em;
 }
 
-/* icons.js sets pixels; on the board everything scales with the type. */
+/* src/shared/icons.ts sets pixels; on the board everything scales with the type. */
 .solution-text .level-mark {
     width: 1em !important;
     height: 1em !important;

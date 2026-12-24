@@ -1,4 +1,4 @@
-import { byId, isHidden, setHidden } from '../../shared/dom.ts';
+import { byId, setHidden } from '../../shared/dom.ts';
 import { flyIn } from '../pieces.ts';
 
 const SCREENS = [
@@ -22,8 +22,4 @@ export function showScreen(screen: Screen): void {
     if (!FLYING.has(screen)) return;
     flyIn(byId(screen, HTMLElement));
     scrollTo(0, 0);
-}
-
-export function isScreenShown(screen: Screen): boolean {
-    return !isHidden(byId(screen, HTMLElement));
 }

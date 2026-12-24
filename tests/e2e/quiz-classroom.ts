@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import { type Device, expect } from './fixtures.ts';
 
 const DATA = path.join(import.meta.dirname, 'data');
-export const DECK = path.join(DATA, 'quiz-two-questions.json');
+const DECK = path.join(DATA, 'quiz-two-questions.json');
 export const CODE_DECK = path.join(DATA, 'quiz-code-question.json');
 export const MATCHING_DECK = path.join(DATA, 'quiz-matching-question.json');
 

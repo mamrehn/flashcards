@@ -275,8 +275,8 @@
     color: var(--text-muted);
 }
 
-/* Code inside a text of the deck, mostly an answer option (sanitize.js:
-   codeText): a piece of a line, or a block that keeps its lines. Long lines
+/* Code inside a text of the deck, mostly an answer option (codeText in
+   src/shared/code-view.ts): a piece of a line, or a block that keeps its lines. Long lines
    wrap here, a tile to tap must not scroll. */
 .code {
     font-family: var(--font-mono);
@@ -360,14 +360,14 @@ body {
     color: var(--ink);
 }
 
-/* Icons from icons.js and inline SVGs: sized by their width/height. */
+/* Icons from src/shared/icons.ts and inline SVGs: sized by their width/height. */
 svg.icon {
     flex: none;
     display: inline-block;
     vertical-align: -0.2em;
 }
 
-/* Two-tone deck signs (icons.js: deckIcon). */
+/* Two-tone deck signs (src/shared/icons.ts). */
 .deck-icon .deck-fill {
     fill: var(--mode);
     stroke: none;
@@ -458,7 +458,7 @@ svg.icon {
     outline-offset: 2px;
 }
 
-/* A level as a round mark with its sign (icons.js: levelMark). */
+/* A level as a round mark with its sign (src/shared/icons.ts). */
 .level-mark {
     flex: none;
     display: inline-grid;

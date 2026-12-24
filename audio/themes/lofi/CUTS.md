@@ -4,7 +4,7 @@ All times are seconds in the **source file**. Encoding: Opus 128 kbit/s VBR,
 48 kHz stereo, no gain change unless noted. The sources are full Suno songs
 (~74 bpm half-time feel, 808 kicks, short breaks where the beat drops out).
 
-## How the engine uses the files (quiz.js `createMusicEngine`)
+## How the engine uses the files (`src/quiz/host/music/`)
 
 | File                | Role    | When it plays                                                                    |
 | :------------------ | :------ | :------------------------------------------------------------------------------- |
@@ -20,8 +20,7 @@ downbeat + the loop body + 250 ms of the original continuation. The musical seam
 is "source _loop end_ → source _loop start_".
 
 **Leaderboard:** only the first scoreboard starts it from the top; later
-scoreboards continue where the previous one stopped (`HOST_AUDIO_RESUME` in
-quiz.js). So a long leaderboard loop means each round hears new music, and a
+scoreboards continue where the previous one stopped (`MusicPlayer`). So a long leaderboard loop means each round hears new music, and a
 scoreboard that stays up while the class discusses an answer does not repeat.
 
 ## Clips

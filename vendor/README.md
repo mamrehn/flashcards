@@ -23,4 +23,5 @@ SRI (sha512) of the files as vendored:
 
 To upgrade: download the new release, verify it against the publisher's
 hash, replace the file (new version in the file name), and update the
-`<script src>` tags, `sw.js` (`ASSETS_TO_CACHE`, bump `CACHE_NAME`) and this list.
+`<script src>` tags, `src/service-worker/precache.ts` (and bump the cache name in
+`src/service-worker/main.ts`), the version of the types in `package.json` and this list.

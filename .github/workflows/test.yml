@@ -1,9 +1,9 @@
 name: Tests
-run-name: Lint, unit and end-to-end tests
+run-name: Types, lint, architecture, unit and end-to-end tests
 
 # Every commit is tested: pushes to feature branches and pull requests run this
 # workflow directly; pushes to main run it through the deploy workflows
-# (minify.yml, deploy-server.yml), which only deploy when it passes.
+# (deploy-site.yml, deploy-server.yml), which only deploy when it passes.
 on:
     push:
         branches-ignore:
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
     unit:
-        name: Lint and unit tests
+        name: Types, lint, architecture and unit tests
         runs-on: ubuntu-latest
         steps:
             - name: Checkout repository
@@ -44,11 +44,9 @@ jobs:
                   npm ci
                   npm ci --prefix server --omit=dev
 
-            - name: Lint
-              run: npm run lint
-
-            - name: Unit and server tests
-              run: npm test
+            # The same as before a commit, see scripts/check.ts.
+            - name: All checks
+              run: npm run check
 
     e2e:
         name: End-to-end tests (Chromium)

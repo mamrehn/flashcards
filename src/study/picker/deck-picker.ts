@@ -1,8 +1,7 @@
 /** The first screen: which decks to practise, or to read. */
 import { uiConfirm } from '../../shared/dialog.ts';
 import { byId, make, onClick } from '../../shared/dom.ts';
-import { parseJson } from '../../shared/json.ts';
-import { readStorage, writeStorage } from '../../shared/storage.ts';
+import { browserStorage } from '../../shared/storage.ts';
 import { Timeout } from '../../shared/timeout.ts';
 import type { RoundSource } from '../round/round.ts';
 import type { StudyData } from '../study-data.ts';
@@ -30,7 +29,7 @@ const SEARCH_DELAY_MS = 250;
 const MIN_FOR_SEARCH = 4;
 
 const loadSelection = (): DeckSelection =>
-    new DeckSelection(parseJson(readStorage(SELECTION_KEY) ?? 'null'));
+    new DeckSelection(browserStorage.readJson(SELECTION_KEY));
 
 export interface PickerEvents {
     readonly onStart: (source: RoundSource) => void;
@@ -163,7 +162,7 @@ export class DeckPicker {
 
     /** Every change of the selection ends here, so here it is remembered. */
     #showSelection(): void {
-        writeStorage(SELECTION_KEY, JSON.stringify(this.#selection.toJson()));
+        browserStorage.writeJson(SELECTION_KEY, this.#selection.toJson());
         const { length } = this.#source.cards;
         elements.start.disabled = length === 0;
         elements.read.disabled = length === 0;

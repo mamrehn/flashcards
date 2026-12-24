@@ -1,6 +1,6 @@
 /** The progress of all cards, as saved on this device. */
-import { isPlainObject, parseJson } from '../../shared/json.ts';
-import { readStorage, writeStorage } from '../../shared/storage.ts';
+import { isPlainObject } from '../../shared/json.ts';
+import { browserStorage } from '../../shared/storage.ts';
 import { type DeckCard, keyOf, parseKey } from '../deck-card.ts';
 import {
     afterAnswer,
@@ -48,7 +48,7 @@ export class ProgressStore {
     }
 
     load(): void {
-        this.#progress = parseProgressMap(parseJson(readStorage(PROGRESS_KEY) ?? '{}'));
+        this.#progress = parseProgressMap(browserStorage.readJson(PROGRESS_KEY));
     }
 
     get(key: string): CardProgress | undefined {
@@ -100,7 +100,7 @@ export class ProgressStore {
 
     /** @returns false when there is no room: then everything stays as it was */
     replaceAll(progress: ProgressMap): boolean {
-        if (!writeStorage(PROGRESS_KEY, JSON.stringify(Object.fromEntries(progress)))) return false;
+        if (!browserStorage.writeJson(PROGRESS_KEY, Object.fromEntries(progress))) return false;
         this.#progress = new Map(progress);
         return true;
     }
@@ -110,7 +110,7 @@ export class ProgressStore {
     }
 
     #save(): void {
-        const isSaved = writeStorage(PROGRESS_KEY, JSON.stringify(this.toJson()));
+        const isSaved = browserStorage.writeJson(PROGRESS_KEY, this.toJson());
         const isNews = !isSaved && !this.#isUnsaved;
         this.#isUnsaved = !isSaved;
         if (isNews) this.#onStorageFull();

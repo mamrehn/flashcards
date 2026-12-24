@@ -5,7 +5,8 @@ import { textWithoutMarks } from '../../../shared/code-text.ts';
 import { codeText } from '../../../shared/code-view.ts';
 import { byId, make, setHidden } from '../../../shared/dom.ts';
 import { icon, levelMark, rightMark, wrongMark } from '../../../shared/icons.ts';
-import { explainOption, offerOptionExplanations, plainExplanation } from '../explanations.ts';
+import { explainOption, offerOptionExplanations } from '../explanations.ts';
+import { plainExplanation } from '../plain-explanation.ts';
 
 const container = byId('options-container-back', HTMLElement);
 

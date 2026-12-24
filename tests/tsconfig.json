@@ -5,5 +5,5 @@
         "lib": ["es2024", "dom", "dom.iterable"],
         "types": ["node"]
     },
-    "include": ["."]
+    "include": [".", "../src/shared/vendor.d.ts"]
 }

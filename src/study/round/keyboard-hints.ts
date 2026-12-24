@@ -1,6 +1,6 @@
 /** The list of keys, behind "Tasten ?" in the header. */
 import { byId, isHidden, onClick, setHidden } from '../../shared/dom.ts';
-import { readStorage, writeStorage } from '../../shared/storage.ts';
+import { browserStorage } from '../../shared/storage.ts';
 
 const area = byId('keyboard-hints', HTMLElement);
 const toggle = byId('keyboard-hints-toggle', HTMLButtonElement);
@@ -9,7 +9,7 @@ const panel = byId('keyboard-hints-panel', HTMLElement);
 const POINTED_AT_KEY = 'keyboardHintsShown';
 
 export class KeyboardHints {
-    #wasPointedAt = readStorage(POINTED_AT_KEY) !== null;
+    #wasPointedAt = browserStorage.read(POINTED_AT_KEY) !== null;
 
     constructor() {
         onClick(toggle, () => {
@@ -39,7 +39,7 @@ export class KeyboardHints {
     /** Two pulses at the edge of the view: opening the panel would cover the card. */
     point(): void {
         this.#wasPointedAt = true;
-        writeStorage(POINTED_AT_KEY, '1');
+        browserStorage.write(POINTED_AT_KEY, '1');
         toggle.classList.add('pulse');
         toggle.addEventListener(
             'animationend',

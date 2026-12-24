@@ -1,6 +1,7 @@
 /** How the quiz is played: the time for a question, and what the class aims for. */
 import { byId } from '../../../shared/dom.ts';
-import { isPlainObject, parseJson } from '../../../shared/json.ts';
+import { isPlainObject } from '../../../shared/json.ts';
+import { browserStorage } from '../../../shared/storage.ts';
 import { showMessage } from '../../../shared/toast.ts';
 import type { ClassGoal } from '../game.ts';
 import type { TimeLimits } from './question-times.ts';
@@ -26,22 +27,14 @@ export interface Rules {
 
 /** The goal of the last quiz. */
 function loadGoal(): ClassGoal {
-    try {
-        const saved = parseJson(localStorage.getItem(GOAL_KEY) ?? '');
-        if (!isPlainObject(saved) || !Number.isSafeInteger(saved['percent'])) return DEFAULT_GOAL;
-        const percent = Math.min(MAX_GOAL, Math.max(MIN_GOAL, Number(saved['percent'])));
-        return { percent, isShown: saved['shown'] !== false };
-    } catch {
-        return DEFAULT_GOAL; // private mode
-    }
+    const saved = browserStorage.readJson(GOAL_KEY);
+    if (!isPlainObject(saved) || !Number.isSafeInteger(saved['percent'])) return DEFAULT_GOAL;
+    const percent = Math.min(MAX_GOAL, Math.max(MIN_GOAL, Number(saved['percent'])));
+    return { percent, isShown: saved['shown'] !== false };
 }
 
 function saveGoal({ percent, isShown }: ClassGoal): void {
-    try {
-        localStorage.setItem(GOAL_KEY, JSON.stringify({ percent, shown: isShown }));
-    } catch {
-        /* private mode */
-    }
+    browserStorage.writeJson(GOAL_KEY, { percent, shown: isShown });
 }
 
 const numberIn = ({ value }: HTMLInputElement): number => Number.parseInt(value, 10);

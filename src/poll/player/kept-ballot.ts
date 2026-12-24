@@ -3,7 +3,8 @@
  * vote is secret. A phone that drops out or reloads finds its choice again,
  * sent or not, and the result still knows which question it answers.
  */
-import { isPlainObject, parseJson } from '../../shared/json.ts';
+import { isPlainObject } from '../../shared/json.ts';
+import { tabStorage } from '../../shared/storage.ts';
 import { type PollMeta, toPollMeta } from '../poll-meta.ts';
 import type { Choice } from './ballot.ts';
 
@@ -31,22 +32,12 @@ function toChoice(value: unknown): Choice | null {
 export function keepBallot(roomId: string, ballot: AnsweredQuestion, isDone = false): void {
     const { question, meta, isSent, chosen } = ballot;
     const picks = chosen.map(({ index, label }) => [index, label]);
-    const kept = { roomId, question, meta, isSent, isDone, picks };
-    try {
-        sessionStorage.setItem(KEY, JSON.stringify(kept));
-    } catch {
-        /* private mode */
-    }
+    tabStorage.writeJson(KEY, { roomId, question, meta, isSent, isDone, picks });
 }
 
 /** @returns what this tab has kept from this room */
 export function loadKeptBallot(roomId: string): KeptBallot | null {
-    let kept: unknown;
-    try {
-        kept = parseJson(sessionStorage.getItem(KEY) ?? '');
-    } catch {
-        /* private mode */
-    }
+    const kept = tabStorage.readJson(KEY);
     if (!isPlainObject(kept) || kept['roomId'] !== roomId) return null;
     const { question, isSent, isDone, picks } = kept;
     const meta = toPollMeta(kept['meta']);
@@ -56,9 +47,5 @@ export function loadKeptBallot(roomId: string): KeptBallot | null {
 }
 
 export function forgetBallot(): void {
-    try {
-        sessionStorage.removeItem(KEY);
-    } catch {
-        /* private mode */
-    }
+    tabStorage.remove(KEY);
 }

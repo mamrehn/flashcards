@@ -12,11 +12,11 @@ Repository statistics:
 
 | Type          | Lines of Code                                                                                                                                  |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| 📜 JavaScript | ![JavaScript LOC](https://img.shields.io/endpoint?url=https://ghloc.vercel.app/api/mamrehn/flashcards/badge?filter=.js$&format=human)          |
+| 📜 TypeScript | ![TypeScript LOC](https://img.shields.io/endpoint?url=https://ghloc.vercel.app/api/mamrehn/flashcards/badge?filter=.ts$&format=human)          |
 | 🎨 HTML + CSS | ![HTML/CSS LOC](https://img.shields.io/endpoint?url=https://ghloc.vercel.app/api/mamrehn/flashcards/badge?filter=.html$,.css$&format=human)    |
 | 🃏 Deck JSON  | ![Deck JSON LOC](https://img.shields.io/endpoint?url=https://ghloc.vercel.app/api/mamrehn/flashcards/badge?filter=decks/.*.json$&format=human) |
 
-**FlashCards** is a German-language flashcard Progressive Web App with two modes — a solo spaced-repetition study mode and a multiplayer quiz mode with host/player rooms over WebSocket. Built with vanilla JavaScript, HTML, and CSS — no frameworks, no build-time bundler on the client.
+**FlashCards** is a German-language flashcard Progressive Web App with two modes — a solo spaced-repetition study mode and a multiplayer quiz mode with host/player rooms over WebSocket. Built with TypeScript, HTML, and CSS — no frameworks. [esbuild](https://esbuild.github.io/) turns every page into a single file.
 
 **Key Features:**
 
@@ -28,18 +28,18 @@ Repository statistics:
 | 📝 **Card Types**                | Free-text and single/multiple choice, each with optional explanations   |
 | 🌗 **Light / Dark Theme**        | System-aware with manual override                                       |
 | 📴 **Offline-first PWA**         | Service worker with stale-while-revalidate and installable app shell    |
-| 🛡️ **XSS-safe Rendering**        | Central `sanitize.js` guards all user-supplied deck content             |
-| ☁️ **Deployed via GitHub Pages** | CI minifies, inlines CSS/JS into HTML, and pushes to `gh-pages`         |
+| 🛡️ **XSS-safe Rendering**        | Deck content is parsed on import and only ever shown as text            |
+| ☁️ **Deployed via GitHub Pages** | CI checks, tests and builds the site, then publishes `dist/`            |
 
 ## Quick Start
 
 ### Try it locally
 
-The client is static — serve the repository root over HTTP and open [index.html](index.html):
+With [Node.js](https://nodejs.org/) 24.3 or newer:
 
 ```bash
-# Pick any static server, e.g.:
-python -m http.server 8000
+npm install
+npm run dev
 # then open http://localhost:8000/
 ```
 
@@ -106,7 +106,7 @@ A fence may name its own language (` ```csharp `), otherwise the card's `codeLan
 
 A free-text card may list other correct answers in `accept` (for example `["return wert <= oben and wert >= unten"]`). A typed answer that matches `answer` or one of them, ignoring case, extra spaces and trailing punctuation, is graded correct automatically; anything else goes to self-grading.
 
-A `.zip` deck bundles one or more `.json` files; the library manifest is regenerated on each deploy by [scripts/build-library-manifest.js](scripts/build-library-manifest.js).
+A `.zip` deck bundles one or more `.json` files; the library manifest is regenerated on each deploy by [scripts/build-library-manifest.ts](scripts/build-library-manifest.ts).
 
 ## Multiplayer Quiz
 
@@ -128,40 +128,55 @@ Live rounds play the multiple-choice and matching cards of a deck (free-text car
 
 ## Repository Layout
 
-| Path                                                                                 | Purpose                                                |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------ |
-| [index.html](index.html) / [index.js](index.js)                                      | Landing page — mode chooser                            |
-| [cards.html](cards.html) / [cards.js](cards.js) / [cards.css](cards.css)             | Solo study mode                                        |
-| [quiz.html](quiz.html) / [quiz.js](quiz.js) / [quiz.css](quiz.css)                   | Multiplayer quiz (host + player)                       |
-| [poll.html](poll.html) / [poll.js](poll.js) / [poll.css](poll.css)                   | Live poll (host + voters)                              |
-| [live.css](live.css)                                                                 | Board, waiting room and phone screens of quiz and poll |
-| [library.html](library.html) / [library.js](library.js) / [library.css](library.css) | Pre-made deck library                                  |
-| [sanitize.js](sanitize.js)                                                           | Shared XSS-safe HTML rendering                         |
-| [theme.js](theme.js) / [theme.css](theme.css)                                        | Light/dark theme handling                              |
-| [icons.js](icons.js)                                                                 | Own icons: lines, deck signs, level marks              |
-| [sw.js](sw.js)                                                                       | Service worker (stale-while-revalidate)                |
-| [manifest.json](manifest.json)                                                       | PWA manifest                                           |
-| [decks/](decks/)                                                                     | Sample decks and generated `library.json` manifest     |
-| [server/](server/)                                                                   | WebSocket relay (Node.js, deployed to Fly.io)          |
-| [scripts/](scripts/)                                                                 | Build-time helpers (library manifest generator)        |
-| [.github/workflows/](.github/workflows/)                                             | CI: minify + inline + deploy, server deploy            |
+| Path                                                                                                                                                                   | Purpose                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [index.html](index.html), [cards.html](cards.html), [quiz.html](quiz.html), [poll.html](poll.html), [library.html](library.html), [datenschutz.html](datenschutz.html) | The pages. Each one loads its `src/…/main.ts`                                                   |
+| [theme.css](theme.css), [cards.css](cards.css), [live.css](live.css), [quiz.css](quiz.css), [poll.css](poll.css), [library.css](library.css)                           | Colours and basics for all pages, then one file per page; `live.css` is shared by quiz and poll |
+| [src/study/](src/study/)                                                                                                                                               | Solo study mode: choosing cards, rounds, progress, reading view, imports                        |
+| [src/quiz/](src/quiz/)                                                                                                                                                 | Multiplayer quiz, `host/` for the board and `player/` for the phones                            |
+| [src/poll/](src/poll/)                                                                                                                                                 | Live poll, also with `host/` and `player/`                                                      |
+| [src/live/](src/live/)                                                                                                                                                 | What quiz and poll share: rooms, reconnecting, countdown                                        |
+| [src/deck/](src/deck/)                                                                                                                                                 | Reading and checking decks, grading answers                                                     |
+| [src/library/](src/library/), [src/home/](src/home/), [src/theme/](src/theme/)                                                                                         | Deck library, landing page, light and dark                                                      |
+| [src/shared/](src/shared/)                                                                                                                                             | Small helpers for every page: DOM, dialogs, icons, storage                                      |
+| [src/service-worker/](src/service-worker/)                                                                                                                             | Offline use (stale-while-revalidate)                                                            |
+| [server/](server/)                                                                                                                                                     | WebSocket relay (Node.js, deployed to Fly.io)                                                   |
+| [decks/](decks/)                                                                                                                                                       | Sample decks and generated `library.json` manifest                                              |
+| [scripts/](scripts/)                                                                                                                                                   | Build, development server, checks, library manifest                                             |
+| [tests/](tests/)                                                                                                                                                       | `unit/` runs in Node, `e2e/` in Chromium                                                        |
+| [vendor/](vendor/)                                                                                                                                                     | Self-hosted third-party libraries                                                               |
+| [.github/workflows/](.github/workflows/)                                                                                                                               | CI: tests, deployment of site and relay                                                         |
 
 ## Development
 
 ```bash
-npm install                  # installs ESLint, Prettier, husky, lint-staged, Playwright
-npm install --prefix server  # relay dependencies (needed by the tests)
-npm run lint                 # eslint .
-npm run lint:fix             # eslint . --fix
-npm run format               # prettier --write .
-npm test                     # unit + relay protocol tests (node --test)
-npx playwright install chromium   # once: browser for the end-to-end tests
-npm run test:e2e             # end-to-end tests: quiz, poll and study flows in Chromium
+npm install                      # tools: TypeScript, esbuild, ESLint, Prettier, Playwright …
+npm install --prefix server      # relay dependencies (needed by the tests)
+npm run dev                      # serves the site, a reload shows the current source
+npm run build                    # the site for publishing, in dist/
+npm run check                    # everything below except the end-to-end tests
+npm run typecheck                # each part with the globals it really has (page, worker, Node)
+npm run lint                     # typed ESLint rules, no warnings allowed
+npm run architecture             # which folder may use which, no circular imports
+npm run unused                   # unused files, exports and dependencies (knip)
+npm test                         # unit tests (node --test)
+npx playwright install chromium  # once: browser for the end-to-end tests
+npm run test:e2e                 # quiz, poll, library and study flows in Chromium
 ```
 
-Every push and pull request runs lint, unit and end-to-end tests ([.github/workflows/test.yml](.github/workflows/test.yml)); on `main` both deploy workflows run the same tests first and only deploy when they pass. A pre-commit hook lints and formats staged files.
+The development server leaves out the service worker, which would show the previous version of a page first. To try it, run `npm run build` and `npm run preview`.
 
-Commits on `main` that touch the client trigger [.github/workflows/minify.yml](.github/workflows/minify.yml), which minifies JS/CSS, inlines everything into each HTML file, and force-pushes the result to the `gh-pages` branch. Commits under [server/](server/) trigger [.github/workflows/deploy-server.yml](.github/workflows/deploy-server.yml) to redeploy the Fly.io relay.
+For a relay on your own computer, see [server/README.md](server/README.md).
+
+Every push and pull request runs all of this ([.github/workflows/test.yml](.github/workflows/test.yml)); on `main` both deploy workflows run the same tests first and only deploy when they pass. A pre-commit hook lints and formats staged files.
+
+Commits on `main` trigger [.github/workflows/deploy-site.yml](.github/workflows/deploy-site.yml), which builds the site and publishes `dist/` on GitHub Pages. Commits under [server/](server/) trigger [.github/workflows/deploy-server.yml](.github/workflows/deploy-server.yml) to redeploy the Fly.io relay.
+
+### How the code is organised
+
+- Every folder in `src/` may only use the folders below it, `npm run architecture` holds the list. The relay is a program of its own; the client only imports the types of its messages.
+- Rules and calculations live in modules marked `@pure` in their first comment. They never touch the page, not even through another module, so they are tested in Node. Classes hold state, the rest are functions.
+- Whatever comes from outside (deck files, backups, storage, messages) is `unknown` until a `parse…` function has checked it. From then on the types can be relied on.
 
 ## Contributing
 
@@ -176,15 +191,15 @@ git clone https://github.com/mamrehn/flashcards.git
 cd flashcards
 npm install
 # make your change, then:
-npm run lint
-npm run format
+npm run check
+npm run test:e2e
 git checkout -b my-change
 git commit -am "Describe your change"
 git push -u origin my-change
 # open a PR against main on GitHub
 ```
 
-Keep the client framework-free (vanilla JS/CSS/HTML) and route any user-supplied content through [sanitize.js](sanitize.js).
+Keep the client framework-free, read user-supplied content through the parsers in [src/deck/](src/deck/), and put it on the page as text, never as HTML. (The one exception, the Markdown description of a library deck, goes through DOMPurify.)
 
 ## License
 

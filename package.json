@@ -10,6 +10,7 @@
     "scripts": {
         "build": "node scripts/build.ts",
         "dev": "node scripts/dev.ts",
+        "preview": "node scripts/serve-dist.ts 8000",
         "library": "node scripts/build-library-manifest.ts",
         "typecheck": "node scripts/typecheck.ts",
         "architecture": "node scripts/check-architecture.ts",

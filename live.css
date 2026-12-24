@@ -334,7 +334,7 @@ body {
 }
 
 .stage {
-    /* Shrinks in steps until long questions fit (quiz.js: fitStage). */
+    /* Shrinks in steps until long questions fit (src/quiz/host/boards/fit-stage.ts). */
     --k: 1;
 
     position: fixed;
@@ -842,7 +842,7 @@ body.player-in-game .header :is(.back-link, .header-title) {
     }
 }
 
-/* A screen that just took over (quiz.js: flyInElement, poll.js: showStep). */
+/* A screen that just took over (src/quiz/pieces.ts, src/poll/steps.ts). */
 .phase-fly-up {
     animation: step-in 0.32s ease-out;
 }

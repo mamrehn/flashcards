@@ -7,15 +7,17 @@ WebSocket relay server for the multiplayer quiz. Handles room management, player
 ```bash
 cd server
 npm install
-node server.js
+npm start
 ```
 
 The server starts on port 8080 (or `PORT` env variable). Health check: `GET http://localhost:8080/health`
 
-To connect from the client, set `WS_URL` in your local `quiz-config.js`:
+Node (24.3 or newer) runs the TypeScript in `src/` directly, there is no build step.
 
-```js
-const WS_URL = 'ws://localhost:8080';
+To connect from the client, start the site from the repository root with the address of this relay:
+
+```bash
+WS_URL=ws://localhost:8080 npm run dev
 ```
 
 ## Deploy to Fly.io
@@ -69,6 +71,8 @@ Pushes to `main` that change files in `server/` automatically trigger deployment
 
 ## Architecture
 
+- `src/main.ts` starts the HTTP and WebSocket server, `src/handlers/` has one handler for each kind of message
+- `src/protocol.ts` describes every message as a type; the client imports these types, so both sides always agree
 - Single Fly.io machine in `fra` (Frankfurt)
 - `auto_stop_machines = "stop"`: machine sleeps when idle (no active connections), saving free-tier hours
 - `auto_start_machines = true`: machine wakes on incoming request (~2-3s cold start)

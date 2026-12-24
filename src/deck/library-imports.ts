@@ -1,5 +1,6 @@
 /** Which decks on this device came from the library, and in which version. */
-import { isPlainObject, parseJson } from '../shared/json.ts';
+import { isPlainObject } from '../shared/json.ts';
+import { browserStorage } from '../shared/storage.ts';
 import type { LibraryDeck } from './library-manifest.ts';
 
 const STORAGE_KEY = 'flashcardLibraryMeta';
@@ -24,12 +25,7 @@ function parseImport(raw: unknown): LibraryImport | null {
 }
 
 export function loadLibraryImports(): LibraryImports {
-    let stored: unknown;
-    try {
-        stored = parseJson(localStorage.getItem(STORAGE_KEY) ?? '{}');
-    } catch {
-        // No storage at all: nothing was imported.
-    }
+    const stored = browserStorage.readJson(STORAGE_KEY);
     return isPlainObject(stored)
         ? Object.fromEntries(
               Object.entries(stored)

@@ -3,7 +3,7 @@ import type { Card, IdentifyCard } from '../deck/card.ts';
 import { isIdentifyCard } from '../deck/card.ts';
 import type { Deck } from '../deck/deck.ts';
 import { loadSavedDecks, SAVED_DECKS_KEY, type SavedDecks } from '../deck/saved-decks.ts';
-import { writeStorage } from '../shared/storage.ts';
+import { browserStorage } from '../shared/storage.ts';
 import { type DeckCard, parseKey } from './deck-card.ts';
 import { askableCards, deckTitle, type Topic, topicsOf } from './topics.ts';
 
@@ -48,12 +48,12 @@ export class DeckStore {
         this.#decks = Object.fromEntries(
             Object.entries(this.#decks).filter(([name]) => !names.includes(name))
         );
-        writeStorage(SAVED_DECKS_KEY, JSON.stringify(this.#decks));
+        browserStorage.writeJson(SAVED_DECKS_KEY, this.#decks);
     }
 
     /** @returns false when there is no room: then everything stays as it was */
     replaceAll(decks: SavedDecks): boolean {
-        if (!writeStorage(SAVED_DECKS_KEY, JSON.stringify(decks))) return false;
+        if (!browserStorage.writeJson(SAVED_DECKS_KEY, decks)) return false;
         this.#decks = decks;
         return true;
     }

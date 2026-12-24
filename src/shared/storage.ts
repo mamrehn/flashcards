@@ -1,21 +1,55 @@
-/** localStorage for a browser that forbids it (it throws then) or has no room left. */
+/** What the browser keeps for us. It may forbid that, or have no room left. */
+import { parseJson } from './json.ts';
 
-/** @returns null when there is nothing, or no storage at all */
-export function readStorage(key: string): string | null {
-    try {
-        return localStorage.getItem(key);
-    } catch {
-        return null;
+class SafeStorage {
+    readonly #area: () => Storage;
+
+    /** @param area - looked up late: in private mode the access itself can throw */
+    constructor(area: () => Storage) {
+        this.#area = area;
+    }
+
+    /** @returns null when there is nothing, or no storage at all */
+    read(key: string): string | null {
+        try {
+            return this.#area().getItem(key);
+        } catch {
+            return null;
+        }
+    }
+
+    /** @returns undefined when there is nothing that can be read */
+    readJson(key: string): unknown {
+        return parseJson(this.read(key) ?? '');
+    }
+
+    /** @returns whether the value is kept */
+    write(key: string, value: string): boolean {
+        try {
+            this.#area().setItem(key, value);
+            return true;
+        } catch (error) {
+            console.error(`Could not save "${key}":`, error);
+            return false;
+        }
+    }
+
+    /** @returns whether the value is kept */
+    writeJson(key: string, value: unknown): boolean {
+        return this.write(key, JSON.stringify(value));
+    }
+
+    remove(key: string): void {
+        try {
+            this.#area().removeItem(key);
+        } catch {
+            // Without storage there is nothing to remove.
+        }
     }
 }
 
-/** @returns whether the value is kept */
-export function writeStorage(key: string, value: string): boolean {
-    try {
-        localStorage.setItem(key, value);
-        return true;
-    } catch (error) {
-        console.error(`Could not save "${key}":`, error);
-        return false;
-    }
-}
+/** For all tabs and later visits. */
+export const browserStorage = new SafeStorage(() => localStorage);
+
+/** For this tab only, also after a reload. */
+export const tabStorage = new SafeStorage(() => sessionStorage);

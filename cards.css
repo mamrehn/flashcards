@@ -819,7 +819,7 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     white-space: pre-wrap;
 }
 
-/* Too much for the height of the window (cards.js: fitCard): first the code
+/* Too much for the height of the window (src/study/cards/flip-card.ts): first the code
    moves next to the answers, then everything gets tighter in two steps. */
 .card-content.beside {
     display: grid;
@@ -951,7 +951,7 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     gap: 8px;
 }
 
-/* Short answers sit side by side (cards.js sets the class by length). */
+/* Short answers sit side by side (choice-exercise.ts sets the class by length). */
 .options-container.options-short {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1253,7 +1253,7 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
 }
 
 /* Solved after a mistake: the card turns with the magnifier, then the tick
-   is drawn into its lens (cards.js: markAnswer). */
+   is drawn into its lens (src/study/cards/verdict.ts). */
 .solved-tick {
     stroke-dasharray: 1 2;
     stroke-dashoffset: 1.2;
@@ -1305,7 +1305,7 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     white-space: pre-wrap;
 }
 
-/* Long model answers: the size steps back so they fit (cards.js). */
+/* Long model answers: the size steps back so they fit (text-exercise.ts). */
 #answer-text.answer-long {
     font-size: 1.125rem;
     line-height: 1.4;

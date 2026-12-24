@@ -162,14 +162,17 @@ export async function listPages(): Promise<string[]> {
 
 export async function buildPages(options: SiteOptions): Promise<void> {
     const pages = await listPages();
-    await Promise.all([
-        ...pages.map((page) => buildPage(page, options)),
-        buildServiceWorker(options),
-    ]);
+    await Promise.all(pages.map((page) => buildPage(page, options)));
 }
 
 export async function buildSite(options: SiteOptions): Promise<void> {
     await rm(DIST, { recursive: true, force: true });
     await mkdir(DIST);
-    await Promise.all([buildPages(options), copyPublicFiles(), buildDecks()]);
+    await Promise.all([
+        buildPages(options),
+        copyPublicFiles(),
+        buildDecks(),
+        // In development it would show the previous version of a page first.
+        options.isDevelopment ? undefined : buildServiceWorker(options),
+    ]);
 }

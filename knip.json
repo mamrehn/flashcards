@@ -1,0 +1,20 @@
+{
+    "$schema": "https://unpkg.com/knip@6/schema.json",
+    "workspaces": {
+        ".": {
+            "entry": [
+                "src/*/main.ts",
+                "src/shared/vendor.d.ts",
+                "scripts/*.ts",
+                "tests/unit/**/*.test.ts",
+                "tests/e2e/**/*.spec.ts"
+            ],
+            "project": ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"],
+            "ignoreDependencies": ["typescript-7"]
+        },
+        "server": {
+            "project": ["src/**/*.ts"]
+        }
+    },
+    "ignoreExportsUsedInFile": { "interface": true, "type": true }
+}

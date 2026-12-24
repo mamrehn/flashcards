@@ -6,7 +6,7 @@
 import { shuffled } from '../../shared/random.ts';
 
 /** "Wer …?": all of them ask for people in the room. */
-export const SUGGESTIONS: readonly string[] = [
+const SUGGESTIONS: readonly string[] = [
     'Mebis-Sherpa: Wer hat die eigene Gruppe durch die tiefsten Mebis-Kapitel gecarried und alle mit Lösungen versorgt?',
     'Koffein-Reaktor: Wer besteht nach drei Jahren eigentlich zu 80 % aus Energydrinks und Mate statt aus Wasser?',
     'Linux-Prediger*in: Wer lässt keine Gelegenheit aus zu betonen, dass Windows Müll ist und Arch das einzig Wahre ist? (I use Arch, btw)',

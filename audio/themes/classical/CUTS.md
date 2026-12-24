@@ -4,7 +4,7 @@ All times are seconds in the **source file**. For `.aac` sources the times are a
 decoded by ffmpeg; Audacity shows the same moment ~0.02 s earlier (AAC encoder
 delay). Encoding: Opus 128 kbit/s VBR, 48 kHz stereo, no gain change unless noted.
 
-## How the engine uses the files (quiz.js `createMusicEngine`)
+## How the engine uses the files (`src/quiz/host/music/`)
 
 | File                | Role    | When it plays                                                                    |
 | :------------------ | :------ | :------------------------------------------------------------------------------- |
@@ -20,8 +20,7 @@ delay). Encoding: Opus 128 kbit/s VBR, 48 kHz stereo, no gain change unless note
 continuation. The musical seam is "source _loop end_ → source _loop start_".
 
 **Leaderboard:** only the first scoreboard starts it from the top; later
-scoreboards continue where the previous one stopped (`HOST_AUDIO_RESUME` in
-quiz.js). So a long leaderboard loop means each round hears new music, and a
+scoreboards continue where the previous one stopped (`MusicPlayer`). So a long leaderboard loop means each round hears new music, and a
 scoreboard that stays up while the class discusses an answer does not repeat.
 
 ## Clips

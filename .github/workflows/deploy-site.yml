@@ -1,0 +1,65 @@
+name: Deploy Site
+run-name: Build the site and deploy it to GitHub Pages
+
+on:
+    push:
+        branches:
+            - 'main'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+# One Pages deployment at a time. A newer push waits; it is not cancelled
+# halfway, which could leave a deployment half done.
+concurrency:
+    group: pages
+    cancel-in-progress: false
+
+jobs:
+    # Nothing is published unless all checks and end-to-end tests pass.
+    test:
+        uses: ./.github/workflows/test.yml
+        permissions:
+            contents: read
+
+    deploy:
+        needs: test
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            pages: write
+            id-token: write
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v7
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: '24'
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Build
+              env:
+                  WS_URL: ${{ secrets.WS_URL }}
+              run: |
+                  : "${WS_URL:?The secret with the address of the relay is empty or not set}"
+                  npm run build
+
+            # Only dist/ is published: no sources, no tools, no private files.
+            - name: Upload site
+              uses: actions/upload-pages-artifact@v5
+              with:
+                  path: dist
+
+            - name: Deploy to GitHub Pages
+              id: deployment
+              uses: actions/deploy-pages@v5

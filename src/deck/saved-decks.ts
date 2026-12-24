@@ -7,7 +7,7 @@ export const SAVED_DECKS_KEY = 'flashcardDecks';
 
 export type SavedDecks = Readonly<Record<string, Deck>>;
 
-export function parseStoredDeck(raw: unknown): Deck | null {
+function parseStoredDeck(raw: unknown): Deck | null {
     if (!isPlainObject(raw) || !Array.isArray(raw['cards'])) return null;
     const cards = parseStoredCards(raw['cards']);
     const meta = parseDeckMeta(raw['meta']);
