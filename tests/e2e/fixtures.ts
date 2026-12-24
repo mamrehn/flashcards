@@ -54,6 +54,8 @@ const EXPECTED_NOISE = new RegExp(
         'establish a connection to the server at ws:|WebSocket error: Event',
         'Could not save',
         'interactive-widget',
+        // Firefox: a test left the page while an icon was still loading.
+        String.raw`Failed to load \S+\.png\S*\. A ServiceWorker intercepted`,
         // The card fits itself once more in the next frame.
         'ResizeObserver loop completed',
     ].join('|')
