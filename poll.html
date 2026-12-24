@@ -21,12 +21,7 @@
         <title>Umfrage</title>
         <script src="vendor/qrcode-1.0.0.min.js"></script>
         <link rel="stylesheet" href="theme.css" />
-        <script src="theme.js"></script>
-        <script src="logger.js"></script>
-        <script src="sanitize.js"></script>
-        <script src="icons.js"></script>
-        <script src="ui-dialog.js"></script>
-        <script src="ws-client.js"></script>
+        <script src="src/theme/main.ts"></script>
         <link rel="stylesheet" href="live.css" />
         <link rel="stylesheet" href="poll.css" />
     </head>
@@ -415,17 +410,6 @@
             <a href="datenschutz.html" class="footer-link">Datenschutz</a>
         </footer>
 
-        <script src="poll.js"></script>
-
-        <!-- Service Worker Registration (offline shell + installability).
-             Voters land here directly via the shared poll link, so register
-             here too rather than relying on a prior visit to another page. -->
-        <script>
-            if ('serviceWorker' in navigator) {
-                window.addEventListener('load', () => {
-                    navigator.serviceWorker.register('./sw.js').catch(() => {});
-                });
-            }
-        </script>
+        <script src="src/poll/main.ts"></script>
     </body>
 </html>

@@ -18,8 +18,7 @@
         <title>Lernkarten &amp; Quiz</title>
         <meta name="theme-color" content="#ffffff" />
         <link rel="stylesheet" href="theme.css" />
-        <script src="theme.js"></script>
-        <script src="logger.js"></script>
+        <script src="src/theme/main.ts"></script>
         <style>
             .page {
                 display: flex;
@@ -479,18 +478,6 @@
         </div>
 
         <!-- Main Application Script -->
-        <script src="confetti.js"></script>
-        <script src="index.js"></script>
-
-        <!-- Service Worker Registration (offline shell + installability).
-             The landing page is the first thing many users open, so register
-             here so the PWA installs even if they never visit the study page. -->
-        <script>
-            if ('serviceWorker' in navigator) {
-                window.addEventListener('load', () => {
-                    navigator.serviceWorker.register('./sw.js').catch(() => {});
-                });
-            }
-        </script>
+        <script src="src/home/main.ts"></script>
     </body>
 </html>

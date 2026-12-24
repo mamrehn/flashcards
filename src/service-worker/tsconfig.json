@@ -1,0 +1,9 @@
+{
+    // The service worker has no page, but APIs of its own.
+    "extends": "../../tsconfig.base.json",
+    "compilerOptions": {
+        "lib": ["es2023", "webworker", "webworker.iterable"],
+        "types": []
+    },
+    "include": ["."]
+}

@@ -2,6 +2,7 @@ FROM node:24-alpine
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev
-COPY server.js ./
+COPY src ./src
 EXPOSE 8080
-CMD ["node", "server.js"]
+# Node runs the TypeScript directly (type stripping), there is no build step.
+CMD ["node", "src/main.ts"]

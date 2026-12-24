@@ -1,0 +1,9 @@
+{
+    // Build and helper scripts, run by Node directly.
+    "extends": "../tsconfig.base.json",
+    "compilerOptions": {
+        "lib": ["es2024", "dom", "dom.iterable"],
+        "types": ["node"]
+    },
+    "include": ["."]
+}

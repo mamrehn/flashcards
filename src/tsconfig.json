@@ -1,0 +1,11 @@
+{
+    // The pages: run in the browser, bundled by esbuild. The library stops at
+    // ES2023: older phones of the students lack what came later.
+    "extends": "../tsconfig.base.json",
+    "compilerOptions": {
+        "lib": ["es2023", "dom", "dom.iterable"],
+        "types": []
+    },
+    "include": ["."],
+    "exclude": ["service-worker"]
+}

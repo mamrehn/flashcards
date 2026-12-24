@@ -1,0 +1,9 @@
+{
+    // Unit tests run in Node; the end-to-end tests also hold code for the browser.
+    "extends": "../tsconfig.base.json",
+    "compilerOptions": {
+        "lib": ["es2024", "dom", "dom.iterable"],
+        "types": ["node"]
+    },
+    "include": ["."]
+}

@@ -1,0 +1,9 @@
+{
+    // The configuration files of the tools. Everything else has a project of its own.
+    "extends": "./tsconfig.base.json",
+    "compilerOptions": {
+        "lib": ["es2024", "dom", "dom.iterable"],
+        "types": ["node"]
+    },
+    "include": ["*.ts"]
+}

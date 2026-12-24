@@ -1,0 +1,11 @@
+{
+    // The relay: Node runs the TypeScript directly (type stripping), no build.
+    "extends": "../tsconfig.base.json",
+    "compilerOptions": {
+        "lib": ["es2024"],
+        "types": ["node"],
+        "module": "nodenext",
+        "moduleResolution": "nodenext"
+    },
+    "include": ["src"]
+}

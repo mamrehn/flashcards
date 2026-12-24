@@ -34,3 +34,6 @@ _*.json
 test-results/
 playwright-report/
 blob-report/
+
+# Built site (npm run build).
+dist/

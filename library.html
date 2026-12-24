@@ -19,10 +19,7 @@
 
         <title>Lernkarten-Bibliothek</title>
         <link rel="stylesheet" href="theme.css" />
-        <script src="theme.js"></script>
-        <script src="logger.js"></script>
-        <script src="sanitize.js"></script>
-        <script src="icons.js"></script>
+        <script src="src/theme/main.ts"></script>
         <link rel="stylesheet" href="library.css" />
     </head>
     <body>
@@ -87,7 +84,7 @@
 
             <!-- Detail view (when ?deck=<id>) -->
             <section id="detail-view" class="hidden">
-                <a href="library.html" class="back-link"
+                <a href="library.html" class="back-link" id="back-to-grid"
                     ><i data-icon="back" data-size="18"></i>Bibliothek</a
                 >
                 <div id="detail-content"></div>
@@ -97,14 +94,6 @@
         <!-- Self-hosted (vendor/README.md): offline-capable, no CDN requests. -->
         <script defer src="vendor/marked-16.3.0.umd.min.js"></script>
         <script defer src="vendor/purify-3.2.7.min.js"></script>
-        <script defer src="library.js"></script>
-
-        <script>
-            if ('serviceWorker' in navigator) {
-                window.addEventListener('load', () => {
-                    navigator.serviceWorker.register('./sw.js').catch(() => {});
-                });
-            }
-        </script>
+        <script src="src/library/main.ts"></script>
     </body>
 </html>
