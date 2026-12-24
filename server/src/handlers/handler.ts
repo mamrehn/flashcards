@@ -1,18 +1,24 @@
 import type { Connection } from '../connection.ts';
-import type { JsonObject } from '../json.ts';
+import type { JsonObject, Unchecked } from '../json.ts';
 import type { ClientMessage } from '../protocol.ts';
 import type { RoomRegistry } from '../room-registry.ts';
 import type { Player, Room } from '../room.ts';
 
-/** `message` has a known `type`; none of its other fields is checked yet. */
-export type Handler = (connection: Connection, message: JsonObject) => void;
-export type HandlerMap = Record<ClientMessage['type'], Handler>;
+/** A message of a known type; none of its other fields is checked yet. */
+export type Incoming<Type extends ClientMessage['type']> = Unchecked<
+    Extract<ClientMessage, { readonly type: Type }>
+>;
+export type Handler<Message = JsonObject> = (connection: Connection, message: Message) => void;
+/** Each handler only sees the fields that the protocol has for its message. */
+export type HandlerMap = {
+    readonly [Type in ClientMessage['type']]: Handler<Incoming<Type>>;
+};
 
 /** A message only the host of a running room may send; from anybody else it is ignored. */
-export function forHost(
+export function forHost<Message>(
     rooms: RoomRegistry,
-    handle: (room: Room, message: JsonObject, host: Connection) => void
-): Handler {
+    handle: (room: Room, message: Message, host: Connection) => void
+): Handler<Message> {
     return (connection, message) => {
         const room = rooms.hostedBy(connection);
         if (room) handle(room, message, connection);
@@ -20,10 +26,10 @@ export function forHost(
 }
 
 /** A message only a player of a running room may send; from anybody else it is ignored. */
-export function forPlayer(
+export function forPlayer<Message>(
     rooms: RoomRegistry,
-    handle: (room: Room, player: Player, sessionId: string, message: JsonObject) => void
-): Handler {
+    handle: (room: Room, player: Player, sessionId: string, message: Message) => void
+): Handler<Message> {
     return ({ seat }, message) => {
         if (seat.kind !== 'player') return;
         const room = rooms.get(seat.roomId);

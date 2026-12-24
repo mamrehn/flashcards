@@ -1,6 +1,6 @@
 /** Questions, answers and results. */
 import type { Connection } from '../connection.ts';
-import { isFiniteNumber, isIntegerBetween, isPlainObject, type JsonObject } from '../json.ts';
+import { isFiniteNumber, isIntegerBetween, isPlainObject } from '../json.ts';
 import {
     DEFAULT_DURATION_SEC,
     MAX_ANSWER_INDICES,
@@ -22,7 +22,7 @@ import {
     sanitizeTeam,
 } from '../sanitize.ts';
 import { resultExtras } from '../seating.ts';
-import { forHost, type HandlerMap } from './handler.ts';
+import { forHost, type HandlerMap, type Incoming } from './handler.ts';
 
 /** Name of a highlight.js language ("python", "csharp", "c#"). */
 const CODE_LANGUAGE = /^[\d#+a-z-]{1,32}$/i;
@@ -36,7 +36,7 @@ class InvalidQuestion extends Error {
     }
 }
 
-function readQuestionText({ question }: JsonObject): string {
+function readQuestionText({ question }: Incoming<'start_question'>): string {
     if (typeof question === 'string' && question.length <= MAX_QUESTION_CHARS) return question;
     throw new InvalidQuestion('QUESTION_INVALID', 'Frage ist zu lang oder ungültig.');
 }
@@ -45,7 +45,7 @@ function isOption(option: unknown): option is string {
     return typeof option === 'string' && option.length <= MAX_OPTION_CHARS;
 }
 
-function readOptions({ options }: JsonObject): string[] {
+function readOptions({ options }: Incoming<'start_question'>): string[] {
     if (!Array.isArray(options) || options.length > MAX_OPTIONS_PER_QUESTION) {
         throw new InvalidQuestion(
             'OPTIONS_LIMIT',
@@ -63,7 +63,7 @@ function readOptions({ options }: JsonObject): string[] {
 function readCode({
     code,
     codeLanguage,
-}: JsonObject): Pick<QuestionPayload, 'code' | 'codeLanguage'> {
+}: Incoming<'start_question'>): Pick<QuestionPayload, 'code' | 'codeLanguage'> {
     if (code !== undefined && !(typeof code === 'string' && code.length <= MAX_QUESTION_CHARS)) {
         throw new InvalidQuestion(
             'QUESTION_INVALID',
@@ -82,14 +82,17 @@ function readCode({
  * The layout must fit the options; without it the phones would show the terms
  * and assignments as answer buttons.
  */
-function readMatching({ matching }: JsonObject, optionCount: number): MatchingLayout | null {
+function readMatching(
+    { matching }: Incoming<'start_question'>,
+    optionCount: number
+): MatchingLayout | null {
     if (matching === undefined) return null;
     const layout = sanitizeMatching(matching, optionCount);
     if (layout) return layout;
     throw new InvalidQuestion('QUESTION_INVALID', 'Die Zuordnungsfrage ist ungültig.');
 }
 
-function readDuration({ duration }: JsonObject): number {
+function readDuration({ duration }: Incoming<'start_question'>): number {
     return isFiniteNumber(duration) && duration >= 0 && duration <= MAX_DURATION_SEC
         ? duration
         : DEFAULT_DURATION_SEC;
@@ -99,12 +102,12 @@ function readDuration({ duration }: JsonObject): number {
  * What the players get of a `start_question`.
  * @throws {InvalidQuestion}
  */
-function readQuestion(message: JsonObject): QuestionPayload {
+function readQuestion(message: Incoming<'start_question'>): QuestionPayload {
     const question = readQuestionText(message);
     const options = readOptions(message);
     const code = readCode(message);
     const matching = readMatching(message, options.length);
-    const categories = sanitizeCategories(message['categories']);
+    const categories = sanitizeCategories(message.categories);
     const { index, total } = message;
     return {
         type: 'question',
@@ -120,8 +123,8 @@ function readQuestion(message: JsonObject): QuestionPayload {
         // them while the question runs.
         ...(categories.length > 0 ? { categories } : {}),
         // Scoring is computed by the host, so this is purely cosmetic.
-        doublePoints: message['doublePoints'] === true,
-        anonymous: message['anonymous'] === true,
+        doublePoints: message.doublePoints === true,
+        anonymous: message.anonymous === true,
     };
 }
 
@@ -130,7 +133,7 @@ function readQuestion(message: JsonObject): QuestionPayload {
  * silently dropping, so the host can show a useful message instead of advancing
  * into a "voting" state nobody else sees.
  */
-function startQuestion(room: Room, message: JsonObject, host: Connection): void {
+function startQuestion(room: Room, message: Incoming<'start_question'>, host: Connection): void {
     let payload: QuestionPayload;
     try {
         payload = readQuestion(message);
@@ -139,7 +142,7 @@ function startQuestion(room: Room, message: JsonObject, host: Connection): void 
         host.sendError(error.code, error.message);
         return;
     }
-    const isResume = message['resume'] === true;
+    const isResume = message.resume === true;
     room.question = new RunningQuestion(payload);
     room.questionIndex = payload.index;
     room.phase = 'question';
@@ -160,7 +163,10 @@ function startQuestion(room: Room, message: JsonObject, host: Connection): void 
 }
 
 /** Integer indices into the options of the question; anything else can't score anyway. */
-function readAnswer({ answerData }: JsonObject, optionCount: number): number[] | null {
+function readAnswer(
+    { answerData }: Incoming<'submit_answer'>,
+    optionCount: number
+): number[] | null {
     if (!Array.isArray(answerData) || answerData.length > MAX_ANSWER_INDICES) return null;
     const isIndex = (index: unknown): index is number =>
         isIntegerBetween(index, 0, optionCount - 1);
@@ -171,7 +177,7 @@ function readAnswer({ answerData }: JsonObject, optionCount: number): number[] |
  * Closes an anonymous vote and hands the host the ballots. Idempotent until the
  * next question, so a host that drops mid-collect can simply ask again.
  */
-function collectBallots(room: Room, _message: JsonObject, host: Connection): void {
+function collectBallots(room: Room, _message: Incoming<'collect_ballots'>, host: Connection): void {
     if (!room.question?.payload.anonymous) {
         host.sendError('NO_ACTIVE_QUESTION', 'Keine aktive geheime Abstimmung.');
         return;
@@ -184,7 +190,7 @@ function collectBallots(room: Room, _message: JsonObject, host: Connection): voi
 }
 
 /** Takes over the scores and places the host computed. */
-function storeScores(room: Room, { playerScores, playerPlaces }: JsonObject): void {
+function storeScores(room: Room, { playerScores, playerPlaces }: Incoming<'send_results'>): void {
     const scores = new Map(Object.entries(isPlainObject(playerScores) ? playerScores : {}));
     const places = new Map(Object.entries(isPlainObject(playerPlaces) ? playerPlaces : {}));
     for (const [sessionId, player] of room.players) {
@@ -194,12 +200,12 @@ function storeScores(room: Room, { playerScores, playerPlaces }: JsonObject): vo
     }
 }
 
-function sendResults(room: Room, message: JsonObject): void {
+function sendResults(room: Room, message: Incoming<'send_results'>): void {
     storeScores(room, message);
-    const team = sanitizeTeam(message['team']);
-    const leaderboard = sanitizeLeaderboard(message['leaderboard']);
-    const correct = sanitizeIndexList(message['correct']);
-    const isFinal = message['isFinal'] === true;
+    const team = sanitizeTeam(message.team);
+    const leaderboard = sanitizeLeaderboard(message.leaderboard);
+    const correct = sanitizeIndexList(message.correct);
+    const isFinal = message.isFinal === true;
     const { questionIndex } = room;
 
     room.phase = isFinal ? 'final' : 'result';
@@ -228,7 +234,7 @@ function sendResults(room: Room, message: JsonObject): void {
  * themselves when a late-joiner arrives during the vote. Ballots already cast
  * stay valid because options are only appended, never inserted or reordered.
  */
-function appendOption(room: Room, { option }: JsonObject, host: Connection): void {
+function appendOption(room: Room, { option }: Incoming<'append_option'>, host: Connection): void {
     if (!isOption(option) || option.length === 0) {
         host.sendError('APPEND_REJECTED', 'Ungültige Option.');
         return;
@@ -262,7 +268,7 @@ export function questionHandlers(
     | 'reveal_final'
     | 'append_option'
 > {
-    function submitAnswer(connection: Connection, message: JsonObject): void {
+    function submitAnswer(connection: Connection, message: Incoming<'submit_answer'>): void {
         const { seat } = connection;
         const room = seat.kind === 'player' ? rooms.get(seat.roomId) : undefined;
         if (seat.kind !== 'player' || !room) {

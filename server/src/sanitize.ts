@@ -4,7 +4,7 @@ import {
     isFiniteNumber,
     isIntegerBetween,
     isPlainObject,
-    type JsonObject,
+    type Unchecked,
 } from './json.ts';
 import {
     MAX_ANSWER_INDICES,
@@ -114,8 +114,7 @@ export function sanitizeIndexList(list: unknown): number[] {
  */
 export function sanitizeMatching(matching: unknown, optionCount: number): MatchingLayout | null {
     if (!isPlainObject(matching)) return null;
-    const left = matching['left'];
-    const pairs = matching['pairs'];
+    const { left, pairs, reuseLeft, reuseRight }: Unchecked<MatchingLayout> = matching;
     const fits =
         isIntegerBetween(left, 1, optionCount - 1) &&
         isIntegerBetween(pairs, 1, MAX_ANSWER_INDICES / 2);
@@ -123,8 +122,8 @@ export function sanitizeMatching(matching: unknown, optionCount: number): Matchi
         ? {
               left,
               pairs,
-              reuseLeft: matching['reuseLeft'] === true,
-              reuseRight: matching['reuseRight'] === true,
+              reuseLeft: reuseLeft === true,
+              reuseRight: reuseRight === true,
           }
         : null;
 }
@@ -136,7 +135,7 @@ export function sanitizeMatching(matching: unknown, optionCount: number): Matchi
 export function sanitizeLeaderboard(list: unknown): LeaderboardEntry[] | null {
     if (!Array.isArray(list)) return null;
     return list.slice(0, MAX_OPTIONS_PER_QUESTION).map((entry: unknown) => {
-        const { name, score }: JsonObject = isPlainObject(entry) ? entry : {};
+        const { name, score }: Unchecked<LeaderboardEntry> = isPlainObject(entry) ? entry : {};
         return {
             // Poll results carry option labels here.
             name: asString(name, MAX_OPTION_CHARS) || FALLBACK_NAME,
@@ -147,7 +146,7 @@ export function sanitizeLeaderboard(list: unknown): LeaderboardEntry[] | null {
 
 export function sanitizePlace(value: unknown): Place | null {
     if (!isPlainObject(value)) return null;
-    const { rank, up } = value;
+    const { rank, up }: Unchecked<Place> = value;
     if (!isIntegerBetween(rank, 1, MAX_COUNTER)) return null;
     return { rank, up: isIntegerBetween(up, 1, Infinity) ? Math.min(up, MAX_COUNTER) : 0 };
 }
@@ -156,6 +155,6 @@ const isPercent = (value: unknown): value is number => isIntegerBetween(value, 0
 
 export function sanitizeTeam(value: unknown): TeamResult | null {
     if (!isPlainObject(value)) return null;
-    const { percent, goal } = value;
+    const { percent, goal }: Unchecked<TeamResult> = value;
     return isPercent(percent) ? { percent, goal: isPercent(goal) ? goal : null } : null;
 }

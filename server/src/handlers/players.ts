@@ -1,13 +1,13 @@
 /** Joining a room, its door, and what is shown of a player. */
 import { randomUUID } from 'node:crypto';
 import type { Connection } from '../connection.ts';
-import { asRoomCode, asSessionId, asString, type JsonObject } from '../json.ts';
+import { asRoomCode, asSessionId, asString } from '../json.ts';
 import { MAX_PENDING_JOINS } from '../limits.ts';
 import type { RoomRegistry } from '../room-registry.ts';
 import type { Knock, Room } from '../room.ts';
 import { FALLBACK_NAME, sanitizeAvatar, sanitizeName } from '../sanitize.ts';
 import { admitNewPlayer, takeSeat } from '../seating.ts';
-import { forHost, forPlayer, type HandlerMap, refuseSecondSeat } from './handler.ts';
+import { forHost, forPlayer, type HandlerMap, type Incoming, refuseSecondSeat } from './handler.ts';
 
 /**
  * Parks the connection until the host admits it (as a new player, or onto a
@@ -35,8 +35,8 @@ function closeKnock(room: Room, requestId: string, { connection }: Knock): void 
     room.sendToHost({ type: 'join_request_resolved', requestId });
 }
 
-function setRoomLock(room: Room, message: JsonObject): void {
-    room.isLocked = message['locked'] === true;
+function setRoomLock(room: Room, message: Incoming<'set_room_lock'>): void {
+    room.isLocked = message.locked === true;
     room.sendToHost({ type: 'room_lock', locked: room.isLocked });
     if (room.isLocked) return;
     // Unlocking opens the door for everyone who was knocking.
@@ -66,8 +66,8 @@ function assignSeat(room: Room, requestId: string, request: Knock, wantedSeat: u
     }
 }
 
-function resolveJoin(room: Room, message: JsonObject): void {
-    const requestId = asString(message['requestId'], 64);
+function resolveJoin(room: Room, message: Incoming<'resolve_join'>): void {
+    const requestId = asString(message.requestId, 64);
     const request = room.knocks.get(requestId);
     if (!request) {
         room.host?.sendError('REQUEST_NOT_FOUND', 'Diese Beitrittsanfrage ist nicht mehr offen.');
@@ -75,7 +75,7 @@ function resolveJoin(room: Room, message: JsonObject): void {
     }
     const { decision } = message;
     if (decision === 'assign') {
-        assignSeat(room, requestId, request, message['sessionId']);
+        assignSeat(room, requestId, request, message.sessionId);
         return;
     }
     closeKnock(room, requestId, request);
@@ -94,7 +94,7 @@ function resolveJoin(room: Room, message: JsonObject): void {
  * The host overrides a display name (censoring). The player is told and cannot
  * change it back: reconnects keep the name stored here.
  */
-function renamePlayer(room: Room, message: JsonObject, host: Connection): void {
+function renamePlayer(room: Room, message: Incoming<'rename_player'>, host: Connection): void {
     if (room.phase === 'question') {
         host.sendError(
             'RENAME_NOT_ALLOWED',
@@ -102,13 +102,13 @@ function renamePlayer(room: Room, message: JsonObject, host: Connection): void {
         );
         return;
     }
-    const sessionId = asSessionId(message['sessionId']);
+    const sessionId = asSessionId(message.sessionId);
     const player = sessionId ? room.players.get(sessionId) : undefined;
     if (!sessionId || !player) {
         host.sendError('PLAYER_NOT_FOUND', 'Spieler nicht gefunden.');
         return;
     }
-    const name = sanitizeName(message['name']);
+    const name = sanitizeName(message.name);
     if (!name) {
         host.sendError('NAME_INVALID', 'Der Name muss Buchstaben oder Ziffern enthalten.');
         return;
@@ -121,7 +121,7 @@ function renamePlayer(room: Room, message: JsonObject, host: Connection): void {
 export function playerHandlers(
     rooms: RoomRegistry
 ): Pick<HandlerMap, 'join' | 'set_room_lock' | 'resolve_join' | 'rename_player' | 'update_avatar'> {
-    function join(connection: Connection, message: JsonObject): void {
+    function join(connection: Connection, message: Incoming<'join'>): void {
         // One seat per connection. A second `join` on the same socket used to
         // create another player bound to it, and on close only the last one was
         // marked disconnected — the rest stayed "connected" forever, stalling
@@ -130,22 +130,22 @@ export function playerHandlers(
             refuseSecondSeat(connection);
             return;
         }
-        const room = rooms.get(asRoomCode(message['roomCode']));
+        const room = rooms.get(asRoomCode(message.roomCode));
         if (!room) {
             connection.sendError('ROOM_NOT_FOUND', 'Raum nicht gefunden.');
             return;
         }
-        const avatar = sanitizeAvatar(message['avatar']);
+        const avatar = sanitizeAvatar(message.avatar);
 
         // Known seat → reconnect. Works in locked rooms too: a page reload, a
         // network drop or a restarted laptop keeps its session.
-        const sessionId = asSessionId(message['sessionId']);
+        const sessionId = asSessionId(message.sessionId);
         const player = sessionId ? room.players.get(sessionId) : undefined;
         if (sessionId && player) {
             takeSeat(room, sessionId, player, connection, avatar);
             return;
         }
-        const name = sanitizeName(message['playerName']) || FALLBACK_NAME;
+        const name = sanitizeName(message.playerName) || FALLBACK_NAME;
         if (room.isLocked) knock(room, connection, name, avatar);
         else admitNewPlayer(room, connection, name, avatar);
     }
@@ -156,7 +156,7 @@ export function playerHandlers(
         resolve_join: forHost(rooms, resolveJoin),
         rename_player: forHost(rooms, renamePlayer),
         update_avatar: forPlayer(rooms, (room, player, sessionId, message) => {
-            player.avatar = sanitizeAvatar(message['avatar']);
+            player.avatar = sanitizeAvatar(message.avatar);
             room.sendToHost({ type: 'player_avatar', sessionId, avatar: player.avatar });
         }),
     };

@@ -1,5 +1,5 @@
 /** The line of a host or a player to the relay, which comes back by itself. */
-import type { ClientMessage } from '../../server/src/protocol.ts';
+import type { ClientMessage, SessionReplacedCode } from '../../server/src/protocol.ts';
 import { logger } from '../shared/logger.ts';
 import { connectWithRetry, reconnectBackoffMs } from './connect.ts';
 import { HeartbeatSocket } from './heartbeat-socket.ts';
@@ -11,7 +11,7 @@ import { serverUrl } from './server-url.ts';
  * Sent when a newer connection took over this seat (second tab or device).
  * Never connect again on it, or two tabs would keep stealing it from each other.
  */
-const CLOSE_SESSION_REPLACED = 4000;
+const CLOSE_SESSION_REPLACED: SessionReplacedCode = 4000;
 const MAX_ATTEMPTS = 30;
 
 export interface LiveConnectionOptions {

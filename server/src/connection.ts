@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws';
 import { errorText } from './log.ts';
-import type { ErrorCode, ServerMessage } from './protocol.ts';
+import type { ErrorCode, ServerMessage, SessionReplacedCode } from './protocol.ts';
 import { RateLimiter } from './rate-limiter.ts';
 
 /**
@@ -8,7 +8,7 @@ import { RateLimiter } from './rate-limiter.ts';
  * (second tab / device). Clients must not auto-reconnect on it, otherwise two
  * tabs would keep stealing the session from each other.
  */
-const CLOSE_SESSION_REPLACED = 4000;
+const CLOSE_SESSION_REPLACED: SessionReplacedCode = 4000;
 /** Standard code "service restart". */
 const CLOSE_RESTART = 1012;
 /** Missed pongs in a row after which a connection counts as dead. */

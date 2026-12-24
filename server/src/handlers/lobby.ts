@@ -17,7 +17,7 @@ export function lobbyHandlers(
     return {
         /** The host pushes the topics after importing questions. */
         set_categories: forHost(rooms, (room, message) => {
-            room.categories = sanitizeCategories(message['categories']);
+            room.categories = sanitizeCategories(message.categories);
             room.sendToPlayers({ type: 'categories', categories: room.categories });
         }),
         /** One vote per player; a later one replaces it. */

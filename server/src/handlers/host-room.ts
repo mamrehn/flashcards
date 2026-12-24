@@ -6,10 +6,10 @@ import {
     asSessionId,
     isFiniteNumber,
     isPlainObject,
-    type JsonObject,
+    type Unchecked,
 } from '../json.ts';
 import { MAX_COUNTER, MAX_PLAYERS_PER_ROOM, RESTORE_INTERVAL_MS } from '../limits.ts';
-import type { RoomPhase } from '../protocol.ts';
+import type { RestoredPlayer, RoomPhase } from '../protocol.ts';
 import { newSessionId, type RoomRegistry } from '../room-registry.ts';
 import { Room } from '../room.ts';
 import {
@@ -21,7 +21,7 @@ import {
     sanitizePlace,
     sanitizeTeam,
 } from '../sanitize.ts';
-import { forHost, type HandlerMap, refuseIfPlayer } from './handler.ts';
+import { forHost, type HandlerMap, type Incoming, refuseIfPlayer } from './handler.ts';
 
 /** An interrupted question is not restored but resumed by the host (`start_question`). */
 const RESTORABLE_PHASES: ReadonlySet<unknown> = new Set<RoomPhase>(['lobby', 'result', 'final']);
@@ -42,19 +42,20 @@ function takeHostSeat(room: Room, connection: Connection): void {
 
 function restorePlayers(room: Room, players: unknown): void {
     if (!Array.isArray(players)) return;
-    for (const player of players.slice(0, MAX_PLAYERS_PER_ROOM)) {
-        if (!isPlainObject(player)) continue;
-        const sessionId = asSessionId(player['id']);
+    for (const entry of players.slice(0, MAX_PLAYERS_PER_ROOM)) {
+        if (!isPlainObject(entry)) continue;
+        const player: Unchecked<RestoredPlayer> = entry;
+        const sessionId = asSessionId(player.id);
         if (!sessionId) continue;
         room.players.set(sessionId, {
-            name: sanitizeName(player['name']) || FALLBACK_NAME,
-            avatar: sanitizeAvatar(player['avatar']),
-            score: asScore(player['score']),
-            place: sanitizePlace(player['place']),
+            name: sanitizeName(player.name) || FALLBACK_NAME,
+            avatar: sanitizeAvatar(player.avatar),
+            score: asScore(player.score),
+            place: sanitizePlace(player.place),
             connection: null,
             // Lets a reconnecting player see "already answered" once the host
             // resumes the interrupted question.
-            hasAnswered: player['hasAnswered'] === true,
+            hasAnswered: player.hasAnswered === true,
             currentAnswer: null,
         });
     }
@@ -64,7 +65,7 @@ function restorePlayers(room: Room, players: unknown): void {
  * The phase the game was in when the server went away, so reconnecting players
  * land on the right screen.
  */
-function restoreProgress(room: Room, message: JsonObject): void {
+function restoreProgress(room: Room, message: Incoming<'restore_room'>): void {
     const { phase, questionIndex } = message;
     if (isRestorablePhase(phase)) room.phase = phase;
     if (isFiniteNumber(questionIndex) && questionIndex >= 0) {
@@ -72,14 +73,14 @@ function restoreProgress(room: Room, message: JsonObject): void {
     }
     if (room.phase === 'final') {
         room.finalSnapshot = {
-            correct: sanitizeIndexList(message['correct']),
-            leaderboard: sanitizeLeaderboard(message['leaderboard']),
-            team: sanitizeTeam(message['team']),
+            correct: sanitizeIndexList(message.correct),
+            leaderboard: sanitizeLeaderboard(message.leaderboard),
+            team: sanitizeTeam(message.team),
             questionIndex: room.questionIndex,
         };
-        room.isFinalRevealed = message['finalRevealed'] === true;
+        room.isFinalRevealed = message.finalRevealed === true;
     }
-    room.isLocked = message['locked'] === true;
+    room.isLocked = message.locked === true;
 }
 
 /** The relay may have been restarted: a host with a session can restore its room. */
@@ -124,9 +125,9 @@ export function hostRoomHandlers(
         console.log(`Room ${roomId} created`);
     }
 
-    function reconnectHost(connection: Connection, message: JsonObject): void {
-        const roomId = asRoomCode(message['roomId']);
-        const sessionId = asSessionId(message['sessionId']);
+    function reconnectHost(connection: Connection, message: Incoming<'reconnect_host'>): void {
+        const roomId = asRoomCode(message.roomId);
+        const sessionId = asSessionId(message.sessionId);
         if (refuseIfPlayer(connection)) return;
         const room = rooms.get(roomId);
         if (!room) {
@@ -159,10 +160,10 @@ export function hostRoomHandlers(
         console.log(`Host reconnected to room ${roomId}`);
     }
 
-    function restoreRoom(connection: Connection, message: JsonObject): void {
+    function restoreRoom(connection: Connection, message: Incoming<'restore_room'>): void {
         if (refuseTooSoon(connection)) return;
-        const wantedId = asRoomCode(message['roomId']);
-        const sessionId = asSessionId(message['sessionId']);
+        const wantedId = asRoomCode(message.roomId);
+        const sessionId = asSessionId(message.sessionId);
         if (!wantedId || !sessionId) {
             connection.sendError(
                 'RESTORE_INVALID',
@@ -187,7 +188,7 @@ export function hostRoomHandlers(
         rooms.endHostedBy(connection);
         // Only the sanitized copy is ever stored or echoed back.
         const room = new Room(roomId, sessionId, connection);
-        restorePlayers(room, message['players']);
+        restorePlayers(room, message.players);
         restoreProgress(room, message);
         rooms.open(room);
         connection.seat = { kind: 'host', roomId };

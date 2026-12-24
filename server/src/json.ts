@@ -2,6 +2,12 @@
 
 export type JsonObject = Readonly<Record<string, unknown>>;
 
+/**
+ * The fields that a value should have, none of them checked: reading one that
+ * the type does not know is an error.
+ */
+export type Unchecked<T> = { readonly [Field in keyof T]?: unknown };
+
 export function isPlainObject(value: unknown): value is JsonObject {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

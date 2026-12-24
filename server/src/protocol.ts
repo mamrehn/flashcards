@@ -35,6 +35,12 @@ export type ErrorCode =
     | 'NAME_INVALID'
     | 'RENAME_NOT_ALLOWED';
 
+/**
+ * Close code of a socket whose seat was taken over by a newer connection
+ * (second tab / device). Clients must not reconnect on it.
+ */
+export type SessionReplacedCode = 4000;
+
 /** Mirrors the folder names in audio/themes/. */
 export type MusicThemeId = 'arcade' | 'cinematic' | 'modern_minimal' | 'classical' | 'lofi';
 export type MusicChoice = MusicThemeId | 'none';
