@@ -197,10 +197,8 @@ export class Rounds {
         this.#askedAt = Date.now();
         this.#secondsBefore = 0;
         showQuestion(game, this.#players);
-        boardCountdown.start(seconds, {
-            onEnd: () => {
-                this.#lastAnswers.start(() => this.#end(game), LAST_ANSWERS_MS);
-            },
+        boardCountdown.start(seconds, () => {
+            this.#lastAnswers.start(() => this.#end(game), LAST_ANSWERS_MS);
         });
         this.#isQuestionUnsent = !this.#send(this.#questionMessage(game));
         if (this.#isQuestionUnsent) {

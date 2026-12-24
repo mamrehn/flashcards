@@ -221,7 +221,6 @@ test('what is chosen counts when the time runs out', async ({ device }) => {
     const mia = await joinQuiz(device, code, 'Mia');
     await host.click('#start-questions-btn');
     await mia.locator('#player-question .option-btn').first().click();
-    await expect(mia.locator('#submit-answer-btn')).toHaveClass(/pulse-cta/);
     await expect(mia.locator('#submit-answer-btn')).toContainText('Gesendet');
     await expect(mia.locator('.auto-submit-note')).toBeVisible();
     await expect(host.locator('#answers-count')).toHaveText('1');

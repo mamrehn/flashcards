@@ -21,12 +21,6 @@ const elements = {
 
 /** From this length on a question takes a smaller type size. */
 const LONG_QUESTION = 110;
-/** The button draws attention to itself when so little time is left. */
-const LAST_MS = 3000;
-
-function showLastSeconds(remainingMs: number): void {
-    elements.submit.classList.toggle('pulse-cta', remainingMs <= LAST_MS);
-}
 
 export class QuestionView {
     readonly #countdown = new Countdown(byId('player-timer-bar', HTMLElement));
@@ -67,7 +61,7 @@ export class QuestionView {
 
     startCountdown(seconds: number, secondsGone: number, onEnd: () => void): void {
         this.#beganAt = Date.now() - secondsGone * 1000;
-        this.#countdown.start(seconds, { onTick: showLastSeconds, onEnd }, secondsGone);
+        this.#countdown.start(seconds, onEnd, secondsGone);
     }
 
     /** Nothing more to change: the answer is on its way, or the time is over. */
@@ -77,7 +71,6 @@ export class QuestionView {
         elements.options.classList.add('is-locked');
         elements.timer.style.visibility = 'hidden';
         elements.submit.disabled = true;
-        elements.submit.classList.remove('pulse-cta');
         // A button that merely turned grey left players unsure whether it had worked.
         if (isSent) elements.submit.replaceChildren(icon('check', 22, 3), 'Gesendet');
         else elements.submit.textContent = 'Die Zeit ist um';

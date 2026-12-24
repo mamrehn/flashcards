@@ -121,7 +121,8 @@ what was actually corrected, it says _derived_.
   counting down beside it. That says something bad is about to happen. Now the
   bar fills like every other progress in the app, on the board and on the
   phone, and the number is gone. After a lost connection it goes on where it
-  was.
+  was. The send button no longer pulses in the last three seconds either: what
+  is ticked is sent anyway, so there was nothing to hurry for.
 - **Learned:** the same fact can be shown as a loss or as progress.
 - **Ask:** does this show how far I have come, or what is being taken from me?
 

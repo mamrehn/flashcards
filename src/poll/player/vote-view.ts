@@ -87,7 +87,7 @@ export class VoteView {
      */
     startCountdown(seconds: number, secondsGone: number, onEnd: () => void): void {
         setHidden(elements.timer, seconds === 0);
-        if (seconds > 0) this.#countdown.start(seconds, { onEnd }, secondsGone);
+        if (seconds > 0) this.#countdown.start(seconds, onEnd, secondsGone);
         else this.#countdown.stop();
     }
 

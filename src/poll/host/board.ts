@@ -49,7 +49,7 @@ export function showTurnout(vote: Vote, present: readonly Voter[]): void {
 /** @param seconds - 0 without a time limit */
 export function startCountdown(seconds: number, onEnd: () => void): void {
     setHidden(elements.timer, seconds === 0);
-    if (seconds > 0) countdown.start(seconds, { onEnd });
+    if (seconds > 0) countdown.start(seconds, onEnd);
     else countdown.stop();
 }
 
