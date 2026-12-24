@@ -54,7 +54,7 @@ test('every page opens without a network once it was visited', async ({ device }
                 'vendor/jszip-3.10.1.min.js',
                 'vendor/qrcode-1.0.0.min.js',
                 'vendor/marked-16.3.0.umd.min.js',
-                'vendor/purify-3.2.7.min.js',
+                'vendor/purify-3.5.2.min.js',
                 'vendor/highlight-11.12.0.min.js',
             ].map((file) => fetch(file))
         );

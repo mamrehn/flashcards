@@ -9,7 +9,7 @@ declare const self: ServiceWorkerGlobalScope;
 // The browser keeps one storage per origin, and other projects on the same
 // github.io address have caches of their own there: only ours are cleaned up.
 const CACHE_PREFIX = 'flashcards-';
-const CACHE_NAME = `${CACHE_PREFIX}v13`;
+const CACHE_NAME = `${CACHE_PREFIX}v14`;
 
 async function precache(): Promise<void> {
     const cache = await caches.open(CACHE_NAME);

@@ -30,7 +30,7 @@
         "@types/node": "^24.0.0",
         "@types/qrcodejs": "^1.0.4",
         "@types/ws": "^8.18.2",
-        "dompurify": "3.2.7",
+        "dompurify": "3.5.2",
         "esbuild": "^0.28.2",
         "eslint": "^10.17.0",
         "eslint-config-prettier": "^10.2.0",

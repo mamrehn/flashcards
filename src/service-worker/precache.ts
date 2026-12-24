@@ -21,6 +21,6 @@ export const PRECACHED_ASSETS: readonly string[] = [
     './vendor/jszip-3.10.1.min.js',
     './vendor/qrcode-1.0.0.min.js',
     './vendor/marked-16.3.0.umd.min.js',
-    './vendor/purify-3.2.7.min.js',
+    './vendor/purify-3.5.2.min.js',
     './vendor/highlight-11.12.0.min.js',
 ];
