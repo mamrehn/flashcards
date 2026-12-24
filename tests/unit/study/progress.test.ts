@@ -28,6 +28,22 @@ function practised(...scores: number[]): CardProgress | undefined {
     return progress;
 }
 
+/** Someone to recognise by their picture. */
+const personCard = (name: string, media: string): IdentifyCard => ({
+    type: 'identify',
+    question: name,
+    labels: { name },
+    media,
+    identify: {
+        prompt: 'Wer?',
+        labelParts: ['name'],
+        accept: 'anyPart',
+        modes: ['recall'],
+        distractors: 2,
+        mediaKind: 'image',
+    },
+});
+
 describe('when a card comes back', () => {
     test('later after a right answer, much later when it is confirmed', () => {
         assert.deepEqual(scheduleAfter(0, 1, false), { step: 1, waitMinutes: 30 });
@@ -126,20 +142,7 @@ describe('a whole deck', () => {
     });
 
     test('to know a class means to know everyone', () => {
-        const person: IdentifyCard = {
-            type: 'identify',
-            question: 'Ada',
-            labels: { name: 'Ada' },
-            media: 'ada.png',
-            identify: {
-                prompt: 'Wer?',
-                labelParts: ['name'],
-                accept: 'anyPart',
-                modes: ['recall'],
-                distractors: 2,
-                mediaKind: 'image',
-            },
-        };
+        const person = personCard('Ada', 'ada.png');
         const text = { question: 'Q', answer: 'A' };
         assert.equal(goalFor([{ deck: 'a', card: person }]), 95);
         assert.equal(
@@ -170,6 +173,14 @@ describe('a whole deck', () => {
         assert.deepEqual(rewordedQuestions(before, after), [
             ['Nennen Sie zwei Farben.', 'Nenne zwei Farben.'],
         ]);
+    });
+
+    test('a corrected name keeps its progress, a new person starts anew', () => {
+        const ada = personCard('Ada', 'ada.png');
+        assert.deepEqual(rewordedQuestions([ada], [personCard('Ada L.', 'ada.png')]), [
+            ['Ada', 'Ada L.'],
+        ]);
+        assert.deepEqual(rewordedQuestions([ada], [personCard('Grace', 'grace.png')]), []);
     });
 });
 

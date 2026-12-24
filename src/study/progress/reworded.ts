@@ -4,11 +4,19 @@
  *
  * @pure
  */
-import type { Card, ChoiceCard, MatchingCard, TextCard } from '../../deck/card.ts';
+import {
+    type Card,
+    type ChoiceCard,
+    isIdentifyCard,
+    type MatchingCard,
+    type TextCard,
+} from '../../deck/card.ts';
 import { groupBy } from '../../shared/group-by.ts';
 
 /** Everything but the question, and what can change without making it another card. */
 function contentOf(card: Card): string {
+    // A corrected name is still the same person, another picture is another one.
+    if (isIdentifyCard(card)) return JSON.stringify(card.media ?? card.labels);
     const { answer, options, correct, pairs, code }: Partial<TextCard & ChoiceCard & MatchingCard> =
         card;
     return JSON.stringify([answer, options, correct, pairs, code]);
