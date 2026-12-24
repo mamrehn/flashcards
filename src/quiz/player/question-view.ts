@@ -3,7 +3,8 @@ import type { QuestionMessage } from '../../../server/src/protocol.ts';
 import { Countdown } from '../../live/countdown.ts';
 import { byId, onClick } from '../../shared/dom.ts';
 import { icon } from '../../shared/icons.ts';
-import { showCode } from '../pieces.ts';
+
+import { showCode } from '../../shared/code-view.ts';
 import { questionPosition } from '../wording.ts';
 import type { AnswerInput } from './answer-input.ts';
 import { ChoiceInput } from './choice-input.ts';

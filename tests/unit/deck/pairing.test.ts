@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { MatchingLayout } from '../../../server/src/protocol.ts';
-import { Pairing } from '../../../src/quiz/player/pairing.ts';
+import { Pairing, type PairingRules } from '../../../src/deck/pairing.ts';
 
 /** Two terms (0, 1) and three assignments (2, 3, 4). */
-function newPairing(reuse: Partial<MatchingLayout> = {}): Pairing {
-    return new Pairing({ left: 2, pairs: 2, reuseLeft: false, reuseRight: false, ...reuse }, 5);
+function newPairing(rules: Partial<PairingRules> = {}): Pairing {
+    return new Pairing({ left: 2, tileCount: 5, reuseLeft: false, reuseRight: false, ...rules });
 }
 
 describe('pairing terms and assignments', () => {
@@ -19,7 +18,6 @@ describe('pairing terms and assignments', () => {
             [0, 3],
             [1, 2],
         ]);
-        assert.deepEqual(pairing.answer, [0, 3, 1, 2]);
     });
 
     test('a second tap on the same side moves the selection, on the same tile ends it', () => {
@@ -43,7 +41,7 @@ describe('pairing terms and assignments', () => {
         pairing.pick('left', 1);
         pairing.pick('right', 4);
         assert.equal(pairing.canPairMore, false);
-        pairing.unpair(0);
+        pairing.unpair([0, 3]);
         assert.deepEqual(pairing.pairs, [[1, 4]]);
         assert.deepEqual(pairing.loose('left'), [0]);
         assert.equal(pairing.canPairMore, true);
@@ -61,5 +59,13 @@ describe('pairing terms and assignments', () => {
         ]);
         assert.deepEqual(pairing.loose('right'), [2, 3, 4]);
         assert.deepEqual(pairing.loose('left'), []);
+    });
+
+    test('there may be a limit', () => {
+        const pairing = newPairing({ maxPairs: 1 });
+        pairing.link([0, 2]);
+        assert.equal(pairing.canPairMore, false);
+        pairing.unpair([0, 2]);
+        assert.equal(pairing.canPairMore, true);
     });
 });

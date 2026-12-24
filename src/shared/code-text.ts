@@ -1,4 +1,10 @@
-/** Code inside deck texts: `inline` or a fenced block of lines. */
+/**
+ * What stands in the texts of a deck.
+ *
+ * @pure
+ */
+
+/** Code inside a text: `inline` or a fenced block of lines. */
 export type CodePart =
     | { readonly kind: 'text' | 'code'; readonly text: string }
     | { readonly kind: 'block'; readonly text: string; readonly language: string };
@@ -39,4 +45,15 @@ export function textWithoutMarks(text: string): string {
         previous = kind;
     }
     return plain;
+}
+
+/** The length of the longest line of all these texts. */
+export function longestLine(texts: readonly string[]): number {
+    const lines = texts.flatMap((text) => textWithoutMarks(text).split('\n'));
+    return Math.max(0, ...lines.map(({ length }) => length));
+}
+
+/** The letter of an option, so people can talk about "B". */
+export function optionLetter(index: number): string {
+    return String.fromCodePoint(65 + index);
 }

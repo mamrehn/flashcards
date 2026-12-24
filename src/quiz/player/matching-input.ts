@@ -1,10 +1,13 @@
 import type { MatchingLayout } from '../../../server/src/protocol.ts';
+import { type Pair, Pairing, type Side } from '../../deck/pairing.ts';
 import { make, makeButton } from '../../shared/dom.ts';
 import { icon } from '../../shared/icons.ts';
 import { fitColumns } from '../pieces.ts';
 import { reuseNote } from '../wording.ts';
 import type { AnswerInput } from './answer-input.ts';
-import { type Pair, Pairing, type Side } from './pairing.ts';
+
+/** The relay takes no more. */
+const MAX_PAIRS = 10;
 
 /**
  * Matching: the pairs made so far as joined tiles, below them in two columns
@@ -27,7 +30,7 @@ export class MatchingInput implements AnswerInput {
         this.#container = container;
         this.#tiles = tiles;
         this.#layout = layout;
-        this.#pairing = new Pairing(layout, tiles.length);
+        this.#pairing = new Pairing({ ...layout, tileCount: tiles.length, maxPairs: MAX_PAIRS });
         this.#onChange = onChange;
         container.classList.remove('options-dense');
         fitColumns(container, tiles.slice(0, layout.left), tiles.slice(layout.left));
@@ -35,14 +38,14 @@ export class MatchingInput implements AnswerInput {
     }
 
     get answer(): readonly number[] {
-        return this.#pairing.answer;
+        return this.#pairing.pairs.flat();
     }
 
     #show(): void {
         const { pairs, canPairMore } = this.#pairing;
         const parts: HTMLElement[] = [];
         if (pairs.length > 0) {
-            const rows = pairs.map((pair, position) => this.#pairRow(pair, position));
+            const rows = pairs.map((pair) => this.#pairRow(pair));
             parts.push(make('ul', 'match-pairs', ...rows));
         }
         if (canPairMore) {
@@ -61,10 +64,11 @@ export class MatchingInput implements AnswerInput {
     }
 
     /** The knot between the two parts them again. */
-    #pairRow([term, assignment]: Pair, position: number): HTMLLIElement {
+    #pairRow(pair: Pair): HTMLLIElement {
+        const [term, assignment] = pair;
         const [left = '', right = ''] = [this.#tiles[term], this.#tiles[assignment]];
         const knot = makeButton('match-unlink', [make('span', '', icon('cross', 14, 3))], () => {
-            this.#pairing.unpair(position);
+            this.#pairing.unpair(pair);
             this.#change();
             this.#focus('.match-unlink, .match-item');
         });

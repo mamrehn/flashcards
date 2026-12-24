@@ -110,6 +110,22 @@ export function levelMark(
     return mark;
 }
 
+/** A mark that tells screen readers what the words beside it leave out. */
+function namedMark(level: Level, diameter: number, sign: IconName, name: string): HTMLSpanElement {
+    const mark = levelMark(level, diameter, sign);
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', name);
+    return mark;
+}
+
+/** "Right", for words that do not say it. */
+export const rightMark = (diameter: number): HTMLSpanElement =>
+    namedMark(3, diameter, 'check', 'Richtig');
+
+/** "Not right", for words that do not say it. */
+export const wrongMark = (diameter: number): HTMLSpanElement =>
+    namedMark(0, diameter, 'lens', 'Nicht richtig');
+
 /**
  * Right after a mistake: the magnifier of a wrong answer with a tick in its
  * lens. The tick is a path of its own, so a page can draw it last (cards.css:

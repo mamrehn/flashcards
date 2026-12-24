@@ -4,6 +4,8 @@
  * @pure
  */
 import type { MatchingLayout } from '../../server/src/protocol.ts';
+import { compareChoice, comparePairs, type Comparison, pairKey, shareOf } from '../deck/grading.ts';
+import type { Pair } from '../deck/pairing.ts';
 
 /** The solution of a question that is asked live. */
 export interface Solution {
@@ -18,54 +20,31 @@ const LAST_POINTS = 300;
 /** Of the points of the question, for an answer without any delay. */
 const SPEED_BONUS = 0.5;
 
-/**
- * The answer to a matching question travels as one list, [term, assignment,
- * term, assignment, …]. Here each pair is a key "term:assignment", once.
- */
-export function pairKeys(flat: readonly number[]): Set<string> {
-    const keys = new Set<string>();
-    for (let index = 0; index + 1 < flat.length; index += 2) {
-        keys.add(`${flat[index]}:${flat[index + 1]}`);
-    }
-    return keys;
+/** The answer to a matching question travels as one list: [term, assignment, term, …]. */
+function pairsOf(flat: readonly number[]): Pair[] {
+    return Array.from({ length: Math.floor(flat.length / 2) }, (_, index) => [
+        flat[2 * index] ?? 0,
+        flat[2 * index + 1] ?? 0,
+    ]);
 }
 
-/** An answer beside its solution: options as numbers, or pairs as keys. */
-export interface Comparison {
-    readonly right: ReadonlySet<number | string>;
-    readonly chosen: ReadonlySet<number | string>;
-    /** How many of the right ones were chosen. */
-    readonly found: number;
+/** Each pair of such a list as a key "term:assignment", once. */
+export function pairKeys(flat: readonly number[]): Set<string> {
+    return new Set(pairsOf(flat).map((pair) => pairKey(pair)));
 }
 
 export function compareAnswer(
     { correct, matching }: Solution,
     answer: readonly number[]
 ): Comparison {
-    const items = (flat: readonly number[]): Set<number | string> =>
-        new Set<number | string>(matching ? pairKeys(flat) : flat);
-    const right = items(correct);
-    const chosen = items(answer);
-    const found = [...right].filter((item) => chosen.has(item)).length;
-    return { right, chosen, found };
+    return matching
+        ? comparePairs(pairsOf(correct), pairsOf(answer))
+        : compareChoice(correct, answer);
 }
 
-/**
- * How much of the question the answer got right, from 0 to 1.
- *
- * Multiple choice counts the right ones out of all that is right or chosen, as
- * the study app does: one right and one wrong option for a single right one is
- * a half, so ticking more never pays off on average. Matching counts the right
- * pairs out of those needed, or out of those made when there are more: linking
- * everything with everything does not collect the points either.
- */
+/** How much of the question the answer got right, from 0 to 1. */
 export function shareOfAnswer(solution: Solution, answer: readonly number[]): number {
-    const { right, chosen, found } = compareAnswer(solution, answer);
-    if (right.size === 0) return 0;
-    return (
-        found /
-        (solution.matching ? Math.max(right.size, chosen.size) : right.size + chosen.size - found)
-    );
+    return shareOf(compareAnswer(solution, answer));
 }
 
 /** The later a question comes, the more it is worth. */

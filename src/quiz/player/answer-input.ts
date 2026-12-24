@@ -2,6 +2,6 @@
 export interface AnswerInput {
     /** What to do, while there is nothing to send yet. */
     readonly hint: string;
-    /** Indices of the options; for matching see pairKeys in scoring.ts. */
+    /** Indices of the options; for matching [term, assignment, term, …]. */
     readonly answer: readonly number[];
 }

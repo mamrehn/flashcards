@@ -36,8 +36,9 @@ interface DeviceOptions {
 
 export type Device = (label: string, options?: DeviceOptions) => Promise<Page>;
 
-/** Missing music, and lines that a test cuts on purpose. */
-const EXPECTED_NOISE = /favicon|404|ERR_CONNECTION_REFUSED|WebSocket connection to/;
+/** Missing music, and what a test breaks on purpose: the line, or the storage. */
+const EXPECTED_NOISE =
+    /favicon|404|ERR_CONNECTION_REFUSED|WebSocket connection to|QuotaExceededError/;
 
 function prepareLivePage(url: string): void {
     class RememberedSocket extends WebSocket {

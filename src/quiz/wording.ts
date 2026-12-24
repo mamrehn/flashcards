@@ -5,11 +5,6 @@
  */
 import type { MatchingLayout } from '../../server/src/protocol.ts';
 
-/** The letter of an option, so the class can talk about "B". */
-export function optionLetter(index: number): string {
-    return String.fromCodePoint(65 + index);
-}
-
 /** Rounded, with a thin space between the thousands. */
 export function formatPoints(points: number): string {
     return Math.round(points).toLocaleString('de-DE').replaceAll('.', '\u{202F}');

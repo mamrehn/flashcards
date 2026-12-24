@@ -4,25 +4,21 @@
  *
  * @pure
  */
-import { type Card, type ChoiceCard, isChoiceCard, isMatchingCard } from '../../deck/card.ts';
-import type { MatchingCard } from '../../deck/card.ts';
+import {
+    type Card,
+    type ChoiceCard,
+    isChoiceCard,
+    isMatchingCard,
+    type MatchingCard,
+} from '../../deck/card.ts';
+import { assignmentsOf, realPairsOf, termsOf } from '../../deck/matching.ts';
 import { parseDeckCards } from '../../deck/parse-card.ts';
 import { isPlainObject } from '../../shared/json.ts';
 
 export type QuizCard = ChoiceCard | MatchingCard;
 
 /** The relay takes at most 20 numbers for an answer, two for each pair. */
-export const MAX_PAIRS = 10;
-
-/** The terms, each once, in the order of the card. A distractor has none. */
-export function termsOf({ pairs }: MatchingCard): string[] {
-    return [...new Set(pairs.map(({ left }) => left).filter((left) => left !== null))];
-}
-
-/** What can be assigned, each once, distractors included. */
-export function assignmentsOf({ pairs }: MatchingCard): string[] {
-    return [...new Set(pairs.map(({ right }) => right))];
-}
+const MAX_PAIRS = 10;
 
 /** Everything there is to read apart from the question itself. */
 export function itemsOf(card: QuizCard): readonly string[] {
@@ -36,8 +32,7 @@ export function topicsOf({ categories = [] }: Card): string[] {
 function canBePlayed(card: Card): card is QuizCard {
     if (!card.question.trim()) return false;
     if (!isMatchingCard(card)) return isChoiceCard(card);
-    const pairs = card.pairs.filter(({ left }) => left !== null);
-    const count = new Set(pairs.map((pair) => JSON.stringify(pair))).size;
+    const count = realPairsOf(card).length;
     return count > 0 && count <= MAX_PAIRS;
 }
 

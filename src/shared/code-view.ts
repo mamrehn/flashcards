@@ -48,3 +48,16 @@ export function codeText(text: string, language = ''): DocumentFragment {
     }
     return fragment;
 }
+
+/** Fills the <pre> for the code of a question, or hides it when there is none. */
+export function showCode(element: HTMLElement, code: string, language: string): void {
+    const highlighted = highlightCode(code, language);
+    if (highlighted) {
+        element.innerHTML = highlighted.html;
+        element.dataset['language'] = highlighted.label;
+    } else {
+        element.textContent = code;
+        delete element.dataset['language'];
+    }
+    element.classList.toggle('hidden', !code);
+}

@@ -31,11 +31,11 @@ function allOf(count: number): string {
 
 /**
  * The line under the verdict, which also leads over to the list below. It
- * counts out of all that is right or chosen, like the points: a tick too many
- * shows, so the count is only full when the answer is perfect.
+ * counts like the points: a tick too many shows, so the count is only full when
+ * the answer is perfect.
  */
 export function verdictLine(solution: Solution, answer: readonly number[]): string {
-    const { right, chosen, found } = compareAnswer(solution, answer);
+    const { right, found, outOf } = compareAnswer(solution, answer);
     const isMatching = solution.matching !== null;
     switch (verdictOn(solution, answer)) {
         case 'correct': {
@@ -43,9 +43,7 @@ export function verdictLine(solution: Solution, answer: readonly number[]): stri
             return `${allOf(right.size)} ${isMatching ? 'Paare richtig' : 'richtig ausgewählt'}.`;
         }
         case 'partial': {
-            return isMatching
-                ? `${found} von ${Math.max(right.size, chosen.size)} Paaren richtig`
-                : `${found} von ${right.size + chosen.size - found} richtig ausgewählt`;
+            return `${found} von ${outOf} ${isMatching ? 'Paaren richtig' : 'richtig ausgewählt'}`;
         }
         default: {
             return right.size === 1 ? 'Richtig ist' : 'Richtig sind';

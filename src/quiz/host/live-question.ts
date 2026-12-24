@@ -4,16 +4,11 @@
  * @pure
  */
 import type { StartQuestionMessage } from '../../../server/src/protocol.ts';
-import {
-    cardCode,
-    type ChoiceCard,
-    isMatchingCard,
-    type MatchingCard,
-    type MatchingPair,
-} from '../../deck/card.ts';
+import { cardCode, type ChoiceCard, isMatchingCard, type MatchingCard } from '../../deck/card.ts';
+import { dealMatching } from '../../deck/matching.ts';
 import { shuffled } from '../../shared/random.ts';
 import type { Solution } from '../scoring.ts';
-import { assignmentsOf, type QuizCard, termsOf, topicsOf } from './quiz-card.ts';
+import { type QuizCard, topicsOf } from './quiz-card.ts';
 
 export interface LiveQuestion extends Solution {
     readonly question: string;
@@ -41,32 +36,12 @@ function layoutChoice({ options, correct }: ChoiceCard): Layout {
     };
 }
 
-function hasRepeats(items: readonly unknown[]): boolean {
-    return new Set(items).size < items.length;
-}
-
-/** Not one of the assignments that belong to nothing. */
-function isReal(pair: MatchingPair): pair is MatchingPair & { left: string } {
-    return pair.left !== null;
-}
-
 function layoutMatching(card: MatchingCard): Layout {
-    const terms = termsOf(card);
-    const assignments = shuffled(assignmentsOf(card));
-    const real = card.pairs.filter((pair) => isReal(pair));
-    const pairs = [...new Map(real.map((pair) => [JSON.stringify(pair), pair])).values()];
+    const { tiles, left, solution, reuseLeft, reuseRight } = dealMatching(card);
     return {
-        options: [...terms, ...assignments],
-        correct: pairs.flatMap(({ left, right }) => [
-            terms.indexOf(left),
-            terms.length + assignments.indexOf(right),
-        ]),
-        matching: {
-            left: terms.length,
-            pairs: pairs.length,
-            reuseLeft: hasRepeats(pairs.map(({ left }) => left)),
-            reuseRight: hasRepeats(pairs.map(({ right }) => right)),
-        },
+        options: tiles,
+        correct: solution.flat(),
+        matching: { left, pairs: solution.length, reuseLeft, reuseRight },
     };
 }
 

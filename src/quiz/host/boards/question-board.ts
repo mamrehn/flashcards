@@ -2,7 +2,8 @@
 import { Countdown } from '../../../live/countdown.ts';
 import { byId, make } from '../../../shared/dom.ts';
 import { levelMark } from '../../../shared/icons.ts';
-import { fitColumns, flyIn, letterBadge, optionText, showCode } from '../../pieces.ts';
+import { fitColumns, flyIn, letterBadge, optionText } from '../../pieces.ts';
+import { showCode } from '../../../shared/code-view.ts';
 import { pairKeys } from '../../scoring.ts';
 import { questionPosition } from '../../wording.ts';
 import type { Game } from '../game.ts';

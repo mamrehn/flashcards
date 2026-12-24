@@ -22,11 +22,7 @@
 
         <title>Lernkarten App</title>
         <link rel="stylesheet" href="theme.css" />
-        <script src="theme.js"></script>
-        <script src="logger.js"></script>
-        <script src="sanitize.js"></script>
-        <script src="icons.js"></script>
-        <script src="ui-dialog.js"></script>
+        <script src="src/theme/main.ts"></script>
         <link rel="stylesheet" href="cards.css" />
     </head>
     <body>
@@ -34,6 +30,7 @@
             <header class="header">
                 <a
                     href="index.html"
+                    id="back-link"
                     class="back-link"
                     title="Zur Startseite"
                     aria-label="Zur Startseite"
@@ -45,10 +42,16 @@
                     <span id="cards-position">1</span> von <span id="cards-total">1</span>
                 </p>
                 <div id="keyboard-hints" class="keyboard-hints">
-                    <button type="button" class="keyboard-hints-toggle" aria-expanded="false">
+                    <button
+                        type="button"
+                        id="keyboard-hints-toggle"
+                        class="keyboard-hints-toggle"
+                        aria-expanded="false"
+                        aria-controls="keyboard-hints-panel"
+                    >
                         Tasten <kbd class="key">?</kbd>
                     </button>
-                    <dl class="keyboard-hints-panel hidden">
+                    <dl id="keyboard-hints-panel" class="keyboard-hints-panel hidden">
                         <div>
                             <dt><kbd class="key">Leertaste</kbd></dt>
                             <dd>zeigen, weiter</dd>
@@ -90,7 +93,7 @@
             </header>
 
             <div id="file-input-container">
-                <div class="upload-section">
+                <div id="upload-section" class="upload-section">
                     <input
                         type="file"
                         id="file-input"
@@ -129,7 +132,7 @@
                     </div>
                     <div class="saved-decks-header">
                         <h2>Was willst du üben?</h2>
-                        <span class="select-actions">
+                        <span id="select-actions" class="select-actions">
                             <button
                                 type="button"
                                 id="select-all-decks"
@@ -148,7 +151,7 @@
                             </button>
                         </span>
                     </div>
-                    <div class="deck-search-container">
+                    <div id="deck-search-box" class="deck-search-container">
                         <label for="deck-search" class="sr-only">Decks durchsuchen</label>
                         <i data-icon="search" data-size="20"></i>
                         <input
@@ -215,10 +218,10 @@
                             </button>
                             <button
                                 type="button"
+                                id="json-toggle"
                                 class="link-btn json-toggle"
                                 aria-expanded="false"
                                 aria-controls="sample-json"
-                                onclick="toggleJsonSample()"
                             >
                                 Beispiel für eine eigene Datei
                             </button>
@@ -260,6 +263,7 @@
                     <div class="hub-tabs" role="tablist" aria-label="Fortschritt und Verwaltung">
                         <button
                             type="button"
+                            id="hub-tab-overview"
                             class="hub-tab active"
                             data-tab="overview"
                             role="tab"
@@ -269,6 +273,7 @@
                         </button>
                         <button
                             type="button"
+                            id="hub-tab-manage"
                             class="hub-tab"
                             data-tab="manage"
                             role="tab"
@@ -591,18 +596,11 @@
                         <button type="button" class="push-quiet" id="feedback-progress-btn">
                             <i data-icon="bars" data-size="18"></i> Fortschritt
                         </button>
-                        <button
-                            type="button"
-                            class="push"
-                            id="return-to-sr-btn"
-                            style="display: none"
-                        >
+                        <button type="button" class="push" id="return-to-sr-btn" hidden>
                             Zurück zur Kartenverwaltung
                         </button>
                     </div>
                 </div>
-
-                <div id="error-message" class="error-message hidden" role="alert"></div>
             </main>
 
             <div id="book-view" class="hidden">
@@ -610,12 +608,7 @@
                     <h2 class="book-view-title" id="book-view-title">Lesemodus</h2>
                     <a id="book-view-import" class="push hidden" href="#">Importieren und lernen</a>
                     <div class="book-view-export-btns">
-                        <button
-                            type="button"
-                            class="push-quiet"
-                            id="book-view-print"
-                            onclick="window.print()"
-                        >
+                        <button type="button" class="push-quiet" id="book-view-print">
                             Drucken
                         </button>
                         <button type="button" class="push-quiet" id="book-view-csv">
@@ -628,27 +621,9 @@
             </div>
         </div>
 
-        <!-- External Dependencies (loaded with defer for better performance) -->
+        <!-- Third-party code for archives and highlighting, not needed for the first view. -->
         <script defer src="vendor/jszip-3.10.1.min.js"></script>
-        <!-- Main Application Script -->
-        <script defer src="confetti.js"></script>
         <script defer src="vendor/highlight-11.12.0.min.js"></script>
-        <script defer src="cards.js"></script>
-
-        <!-- Service Worker Registration -->
-        <script>
-            if ('serviceWorker' in navigator) {
-                window.addEventListener('load', () => {
-                    navigator.serviceWorker
-                        .register('./sw.js')
-                        .then((registration) => {
-                            console.log('ServiceWorker registered:', registration.scope);
-                        })
-                        .catch((error) => {
-                            console.log('ServiceWorker registration failed:', error);
-                        });
-                });
-            }
-        </script>
+        <script src="src/study/main.ts"></script>
     </body>
 </html>

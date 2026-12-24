@@ -1,5 +1,5 @@
 /** The decks of the library that can be played live, to choose from a list. */
-import { deckFileUrl, fetchLibrary, type LibraryDeck } from '../../../deck/library-manifest.ts';
+import { fetchDeckFile, fetchLibrary, type LibraryDeck } from '../../../deck/library-manifest.ts';
 import { byId, setHidden } from '../../../shared/dom.ts';
 import { logger } from '../../../shared/logger.ts';
 
@@ -16,12 +16,6 @@ interface LibraryPickerEvents {
 
 function playableCount({ types }: LibraryDeck): number {
     return types.multipleChoice + types.matching;
-}
-
-async function loadDeckFile(deck: LibraryDeck): Promise<File> {
-    const response = await fetch(deckFileUrl(deck));
-    if (!response.ok) throw new Error(`The deck answered HTTP ${response.status}`);
-    return new File([await response.blob()], deck.filename);
 }
 
 export class LibraryPicker {
@@ -59,7 +53,7 @@ export class LibraryPicker {
         this.#latestLoad = load;
         this.#events.onLoading();
         try {
-            const file = await loadDeckFile(deck);
+            const file = await fetchDeckFile(deck);
             if (this.#latestLoad === load) this.#events.onLoaded(file);
         } catch (error) {
             console.error('Could not load the deck:', error);

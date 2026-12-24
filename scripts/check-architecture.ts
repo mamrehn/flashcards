@@ -64,16 +64,38 @@ function layerProblems({ file, imports }: SourceModule): string[] {
     });
 }
 
+/** The names that a module gives to its own variables, such as `history`. */
+function ownNames(source: ts.SourceFile): ReadonlySet<string> {
+    const names = new Set<string>();
+    const visit = (node: ts.Node): void => {
+        const isBinding =
+            ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node);
+        if (isBinding && ts.isIdentifier(node.name)) names.add(node.name.text);
+        ts.forEachChild(node, visit);
+    };
+    ts.forEachChild(source, visit);
+    return names;
+}
+
+/** The name of a property in `a.name`, `{ name: value }` or `const { name: other }`. */
+function propertyNameIn(node: ts.Node): ts.Node | undefined {
+    if (ts.isPropertyAccessExpression(node) || ts.isPropertyAssignment(node)) return node.name;
+    return ts.isBindingElement(node) ? node.propertyName : undefined;
+}
+
 /** The first use of the page. Names in types and of properties do not count. */
 function findPageAccess(source: ts.SourceFile): string | undefined {
+    const own = ownNames(source);
     let found: string | undefined;
     const visit = (node: ts.Node): void => {
         if (found !== undefined || ts.isTypeNode(node)) return;
-        const { parent } = node;
-        const isPropertyName =
-            (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) &&
-            parent.name === node;
-        if (ts.isIdentifier(node) && PAGE_GLOBALS.has(node.text) && !isPropertyName) {
+        const isPropertyName = propertyNameIn(node.parent) === node;
+        if (
+            ts.isIdentifier(node) &&
+            PAGE_GLOBALS.has(node.text) &&
+            !own.has(node.text) &&
+            !isPropertyName
+        ) {
             found = node.text;
         }
         ts.forEachChild(node, visit);

@@ -54,6 +54,12 @@ export async function fetchLibrary(): Promise<LibraryManifest> {
 }
 
 /** The address of a deck file. The version keeps old copies out of the caches. */
-export function deckFileUrl({ filename, version }: LibraryDeck): string {
+function deckFileUrl({ filename, version }: LibraryDeck): string {
     return `decks/${encodeURIComponent(filename)}?v=${encodeURIComponent(version)}`;
+}
+
+export async function fetchDeckFile(deck: LibraryDeck): Promise<File> {
+    const response = await fetch(deckFileUrl(deck));
+    if (!response.ok) throw new Error(`The deck answered HTTP ${response.status}`);
+    return new File([await response.blob()], deck.filename);
 }

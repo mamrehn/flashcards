@@ -1,7 +1,8 @@
 /** The solution beside the own answer: what was found, what was missed, what does not fit. */
 import type { QuestionMessage } from '../../../server/src/protocol.ts';
+import type { Comparison } from '../../deck/grading.ts';
 import { make } from '../../shared/dom.ts';
-import { levelMark } from '../../shared/icons.ts';
+import { rightMark, wrongMark } from '../../shared/icons.ts';
 import { letterBadge, optionText } from '../pieces.ts';
 import { compareAnswer } from '../scoring.ts';
 
@@ -14,22 +15,13 @@ const WORDS: Readonly<Record<Exclude<RowState, 'plain'>, string>> = {
     extra: 'deine Wahl',
 };
 
-/** The words "deine Wahl" stand beside both, so the sign carries the difference. */
-function signOf(state: RowState): HTMLElement | null {
-    if (state !== 'found' && state !== 'extra') return null;
-    const sign = state === 'found' ? levelMark(3, 24, 'check') : levelMark(0, 24, 'lens');
-    sign.setAttribute('role', 'img');
-    sign.setAttribute('aria-label', state === 'found' ? 'Richtig' : 'Nicht richtig');
-    return sign;
-}
-
 function answerRow(text: string, state: RowState, codeLanguage: string): HTMLLIElement {
     const row = make('li', 'answer-row', optionText(text, codeLanguage));
     row.dataset['state'] = state;
     if (state !== 'plain') {
         const note = make('small', '', WORDS[state]);
-        const sign = signOf(state);
-        if (sign) note.append(sign);
+        // "deine Wahl" stands beside both, so the sign carries the difference.
+        if (state !== 'missed') note.append(state === 'found' ? rightMark(24) : wrongMark(24));
         row.append(note);
     }
     return row;
@@ -38,7 +30,7 @@ function answerRow(text: string, state: RowState, codeLanguage: string): HTMLLIE
 /** The right pairs. */
 function pairRows(
     { options, codeLanguage = '' }: QuestionMessage,
-    { right, chosen, found }: ReturnType<typeof compareAnswer>
+    { right, chosen, found }: Comparison
 ): HTMLLIElement[] {
     return Array.from(right, (key) => {
         const [term = 0, assignment = 0] = String(key).split(':').map(Number);
@@ -51,7 +43,7 @@ function pairRows(
 /** The right options and the chosen ones, with the same letters as on the board. */
 function optionRows(
     { options, codeLanguage = '' }: QuestionMessage,
-    { right, chosen, found }: ReturnType<typeof compareAnswer>
+    { right, chosen, found }: Comparison
 ): HTMLLIElement[] {
     const stateOf = (index: number): RowState | null => {
         if (right.has(index)) {

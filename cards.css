@@ -1416,15 +1416,15 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
     -webkit-tap-highlight-color: transparent;
 }
 
-.long-right :is(.matching-item, .match-tile):is([data-right-shuffled-index], .match-right),
-.long-left :is(.matching-item, .match-tile):is([data-left-index], .match-left) {
+.long-right :is(.matching-item, .match-tile):is([data-side='right'], .match-right),
+.long-left :is(.matching-item, .match-tile):is([data-side='left'], .match-left) {
     align-items: flex-start;
     justify-content: flex-start;
     font-size: 1rem;
     text-align: left;
 }
-.long-right .matching-item[data-right-shuffled-index],
-.long-left .matching-item[data-left-index] {
+.long-right .matching-item[data-side='right'],
+.long-left .matching-item[data-side='left'] {
     align-items: center;
 }
 
@@ -1435,7 +1435,7 @@ body:has(#card-container:not(.hidden)):has(#app-content:not(.hidden)) .round-pos
 }
 
 @media (hover: hover) and (pointer: fine) {
-    /* The number key of a tile (cards.js: handleMatchingDigit). */
+    /* The number key of a tile (matching-exercise.ts: press). */
     .matching-item[data-key]::before {
         content: attr(data-key);
         flex: none;
@@ -2116,13 +2116,6 @@ body:has(#feedback:not(.hidden)) .container {
     height: auto;
     min-height: 100vh;
     min-height: 100dvh;
-}
-
-.error-message {
-    padding: 12px 14px;
-    border: 1px solid var(--problem);
-    border-radius: var(--radius-md);
-    background: var(--problem-tint);
 }
 
 /* ── Progress ───────────────────────────────────────────────────────────── */
