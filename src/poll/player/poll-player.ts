@@ -5,12 +5,11 @@ import type {
     JoinedMessage,
     QuestionMessage,
     ResultMessage,
-    ServerMessage,
 } from '../../../server/src/protocol.ts';
 import { LiveConnection } from '../../live/live-connection.ts';
 import { isFatalJoinError, RoomReturn } from '../../live/room-return.ts';
 import type { LiveSession } from '../../live/session-store.ts';
-import { showView } from '../../live/views.ts';
+import { setInRoom, showView } from '../../live/views.ts';
 import { byId, isHidden } from '../../shared/dom.ts';
 import { showMessage } from '../../shared/toast.ts';
 import { decodeMeta } from '../poll-meta.ts';
@@ -53,35 +52,41 @@ function joinMessage({ roomId, name, sessionId }: Seat): ClientMessage {
     };
 }
 
-/** In a room the way back to the start page is hidden: it is too easily tapped. */
-function setInRoom(isInRoom: boolean): void {
-    document.body.classList.toggle('player-in-game', isInRoom);
-}
-
 export class PollPlayer {
     readonly #onLeave: () => void;
     readonly #joinForm = new JoinForm((request) => this.#join(request));
     readonly #voteView = new VoteView(
-        () => {
-            this.#submitVote();
-        },
-        (ballot) => {
-            this.#keep(ballot);
-        }
+        () => this.#submitVote(),
+        (ballot) => this.#keep(ballot)
     );
     readonly #connection = new LiveConnection({
         greeting: () => this.#seat && joinMessage(this.#seat),
-        onMessage: (message) => {
-            this.#onMessage(message);
+        on: {
+            joined: (message) => this.#onJoined(message),
+            join_pending: () => this.#onKnocked(),
+            question: (message) => this.#onQuestion(message),
+            option_appended: ({ option }) => {
+                this.#ballot?.addOption(option);
+                if (!isHidden(elements.voteStep)) this.#voteView.update();
+            },
+            result: (message) => this.#onResult(message),
+            name_changed: ({ name }) => this.#onNameChanged(name),
+            server_restarting: () => {
+                elements.status.textContent = 'Server startet neu – gleich geht es weiter …';
+            },
+            quiz_terminated: () => {
+                showMessage('Die Umfrage ist zu Ende.');
+                this.#leave();
+            },
+            error: (message) => this.#onError(message),
         },
         onRetry: showMessage,
         onReplaced: () => {
             elements.status.textContent = 'Du bist jetzt in einem anderen Fenster verbunden.';
             showMessage('Du bist jetzt in einem anderen Fenster verbunden.');
         },
-        onGiveUp: () => {
-            showMessage('Verbindung zur Umfrage verloren. Bitte lade die Seite neu.', 'error');
-        },
+        onGiveUp: () =>
+            showMessage('Verbindung zur Umfrage verloren. Bitte lade die Seite neu.', 'error'),
     });
     readonly #roomReturn = new RoomReturn();
     #seat: Seat | null = null;
@@ -115,53 +120,6 @@ export class PollPlayer {
         this.#seat = request;
         const isOpen = await this.#connection.open(joinMessage(request));
         if (!isOpen) showMessage('Server nicht erreichbar.', 'error');
-    }
-
-    #onMessage(message: ServerMessage): void {
-        switch (message.type) {
-            case 'joined': {
-                this.#onJoined(message);
-                break;
-            }
-            case 'join_pending': {
-                this.#onKnocked();
-                break;
-            }
-            case 'question': {
-                this.#onQuestion(message);
-                break;
-            }
-            case 'option_appended': {
-                this.#ballot?.addOption(message.option);
-                if (!isHidden(elements.voteStep)) this.#voteView.update();
-                break;
-            }
-            case 'result': {
-                this.#onResult(message);
-                break;
-            }
-            case 'name_changed': {
-                this.#onNameChanged(message.name);
-                break;
-            }
-            case 'server_restarting': {
-                elements.status.textContent = 'Server startet neu – gleich geht es weiter …';
-                break;
-            }
-            case 'quiz_terminated': {
-                showMessage('Die Umfrage ist zu Ende.');
-                this.#leave();
-                break;
-            }
-            case 'error': {
-                this.#onError(message);
-                break;
-            }
-            // Music, avatars and topics belong to the quiz.
-            default: {
-                break;
-            }
-        }
     }
 
     #onJoined({ sessionId, playerName, isReconnect }: JoinedMessage): void {

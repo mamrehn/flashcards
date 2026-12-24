@@ -92,10 +92,17 @@ export class HeartbeatSocket {
         clearInterval(this.#watchdog);
     }
 
-    /** Ends the connection for good. */
-    close(): void {
+    /**
+     * Ends the connection for good.
+     * @returns once everything has gone out and the line is closed
+     */
+    close(): Promise<void> {
         this.release();
+        const isClosed = new Promise<void>((resolve) => {
+            this.#socket.addEventListener('close', () => resolve(), { once: true });
+        });
         this.#socket.close();
+        return isClosed;
     }
 
     #scheduleHeartbeat(): void {

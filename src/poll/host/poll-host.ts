@@ -3,7 +3,6 @@ import type {
     ErrorCode,
     HostReconnectedMessage,
     SendResultsMessage,
-    ServerMessage,
 } from '../../../server/src/protocol.ts';
 import { JoinPanel } from '../../live/join-panel.ts';
 import { LiveConnection } from '../../live/live-connection.ts';
@@ -63,7 +62,6 @@ export class PollHost {
     readonly #joinPanel = new JoinPanel({
         parameter: 'room',
         shortAddress: 'bycs.link/wer-hat',
-        formatCode: (roomId) => `${roomId.slice(0, 2)} ${roomId.slice(2, 4)}`,
     });
     readonly #door = new Door((decision) => {
         if (!this.#connection.send(decision)) showMessage(NOT_CONNECTED, 'error');
@@ -74,16 +72,43 @@ export class PollHost {
     );
     readonly #connection = new LiveConnection({
         greeting: () => this.#room && { type: 'reconnect_host', ...this.#room },
-        onMessage: (message) => {
-            this.#onMessage(message);
+        on: {
+            room_created: (room) => this.#onRoomCreated(room),
+            host_reconnected: (message) => this.#onReconnected(message),
+            room_not_found_try_restore: () => this.#restoreRoom(),
+            player_joined: ({ sessionId, name }) =>
+                this.#onVoterIn(this.#roster.enter(sessionId, name)),
+            player_reconnected: ({ sessionId, name }) => {
+                // They may be back on the ballot and about to vote.
+                this.#disconnectGrace.cancel();
+                this.#onVoterIn(this.#roster.enter(sessionId, name));
+            },
+            player_left: ({ sessionId }) => this.#onVoterLeft(sessionId),
+            player_answered: ({ sessionId }) => this.#onVoted(sessionId),
+            ballots: ({ ballots }) => this.#onBallots(ballots),
+            player_renamed: ({ sessionId, name }) => {
+                this.#roster.rename(sessionId, name);
+                this.#showGuests();
+            },
+            room_lock: ({ locked }) => (this.#door.isLocked = locked),
+            join_request: (knock) => this.#door.add(knock),
+            join_request_cancelled: ({ requestId }) => this.#door.remove(requestId),
+            join_request_resolved: ({ requestId }) => this.#door.remove(requestId),
+            server_restarting: () =>
+                showMessage('Server startet neu – Verbindung wird wiederhergestellt …'),
+            quiz_terminated: () => {
+                showMessage(
+                    'Die Umfrage ist beendet: Ein Raum bleibt höchstens zwei Stunden offen.'
+                );
+                this.#leave();
+            },
+            error: ({ code, message }) => this.#onError(code, message),
         },
         onRetry: showMessage,
-        onReplaced: () => {
-            showMessage('Diese Umfrage wird jetzt in einem anderen Fenster geleitet.');
-        },
-        onGiveUp: () => {
-            showMessage('Verbindung zum Server verloren. Bitte lade die Seite neu.', 'error');
-        },
+        onReplaced: () =>
+            showMessage('Diese Umfrage wird jetzt in einem anderen Fenster geleitet.'),
+        onGiveUp: () =>
+            showMessage('Verbindung zum Server verloren. Bitte lade die Seite neu.', 'error'),
         onLostWithoutSeat: () => {
             this.#leave();
             showMessage('Verbindung unterbrochen. Bitte starte die Umfrage noch einmal.', 'error');
@@ -100,18 +125,10 @@ export class PollHost {
     /** @param onLeave - after the room is gone */
     constructor(onLeave: () => void) {
         this.#onLeave = onLeave;
-        onClick(buttons.openComposer, () => {
-            this.#openComposer();
-        });
-        onClick(buttons.startVote, () => {
-            this.#startVote();
-        });
-        onClick(buttons.backToLobby, () => {
-            showHostStep('host-lobby');
-        });
-        onClick(buttons.endVote, () => {
-            this.#endVote();
-        });
+        onClick(buttons.openComposer, () => this.#openComposer());
+        onClick(buttons.startVote, () => this.#startVote());
+        onClick(buttons.backToLobby, () => showHostStep('host-lobby'));
+        onClick(buttons.endVote, () => this.#endVote());
         onClick(buttons.nextQuestion, () => {
             this.#vote = null;
             this.#composer.clearQuestion();
@@ -142,83 +159,6 @@ export class PollHost {
         showView('host-view');
         this.#door.reset();
         showHostStep('host-lobby');
-    }
-
-    // eslint-disable-next-line complexity -- one line per message, without any nesting
-    #onMessage(message: ServerMessage): void {
-        switch (message.type) {
-            case 'room_created': {
-                this.#onRoomCreated(message);
-                break;
-            }
-            case 'host_reconnected': {
-                this.#onReconnected(message);
-                break;
-            }
-            case 'room_not_found_try_restore': {
-                this.#restoreRoom();
-                break;
-            }
-            case 'player_joined': {
-                this.#onVoterIn(this.#roster.enter(message.sessionId, message.name));
-                break;
-            }
-            case 'player_reconnected': {
-                // They may be back on the ballot and about to vote.
-                this.#disconnectGrace.cancel();
-                this.#onVoterIn(this.#roster.enter(message.sessionId, message.name));
-                break;
-            }
-            case 'player_left': {
-                this.#onVoterLeft(message.sessionId);
-                break;
-            }
-            case 'player_answered': {
-                this.#onVoted(message.sessionId);
-                break;
-            }
-            case 'ballots': {
-                this.#onBallots(message.ballots);
-                break;
-            }
-            case 'player_renamed': {
-                this.#roster.rename(message.sessionId, message.name);
-                this.#showGuests();
-                break;
-            }
-            case 'room_lock': {
-                this.#door.isLocked = message.locked;
-                break;
-            }
-            case 'join_request': {
-                this.#door.add(message);
-                break;
-            }
-            case 'join_request_cancelled':
-            case 'join_request_resolved': {
-                this.#door.remove(message.requestId);
-                break;
-            }
-            case 'server_restarting': {
-                showMessage('Server startet neu – Verbindung wird wiederhergestellt …');
-                break;
-            }
-            case 'quiz_terminated': {
-                showMessage(
-                    'Die Umfrage ist beendet: Ein Raum bleibt höchstens zwei Stunden offen.'
-                );
-                this.#leave();
-                break;
-            }
-            case 'error': {
-                this.#onError(message.code, message.message);
-                break;
-            }
-            // Music, avatars and topics belong to the quiz.
-            default: {
-                break;
-            }
-        }
     }
 
     #onRoomCreated({ roomId, sessionId }: Room): void {

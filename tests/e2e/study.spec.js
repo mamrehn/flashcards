@@ -276,7 +276,7 @@ test('matching: a used statement leaves its column, a reusable term stays', asyn
 
     // All statements placed: nothing left to pair, so the columns go.
     await tile('left', 'MAC').click();
-    await tile('right', 'OUI \\+ Gerät').click();
+    await tile('right', String.raw`OUI \+ Gerät`).click();
     await expect(page.locator('.matching-unpaired-section')).toBeHidden();
 
     // Unlinking puts the statement back (and with it the columns).
@@ -512,10 +512,12 @@ test('multiple choice: options can be programs', async ({ device }, testInfo) =>
         );
         expect(await option('x =').textContent()).toBe('x = "<b>1</b>"');
         await expect(option('Keines')).toHaveText('Keines, print fehlt');
-        if (side === '#options-container') {
-            await option('True').click();
-            await page.click('#show-answer');
+        if (side !== '#options-container') {
+            continue;
         }
+
+        await option('True').click();
+        await page.click('#show-answer');
     }
     await expect(page.locator('#answer-verdict')).toContainText('Richtig');
     await expect(page.locator('#options-container-back .explain-btn')).toHaveAttribute(

@@ -18,12 +18,7 @@
         <script src="vendor/qrcode-1.0.0.min.js"></script>
         <script defer src="vendor/jszip-3.10.1.min.js"></script>
         <link rel="stylesheet" href="theme.css" />
-        <script src="theme.js"></script>
-        <script src="logger.js"></script>
-        <script src="sanitize.js"></script>
-        <script src="icons.js"></script>
-        <script src="ui-dialog.js"></script>
-        <script src="ws-client.js"></script>
+        <script src="src/theme/main.ts"></script>
         <link rel="stylesheet" href="live.css" />
         <link rel="stylesheet" href="quiz.css" />
     </head>
@@ -60,7 +55,9 @@
                         </span>
                     </button>
                 </div>
-                <button id="reconnect-host-btn" class="push hidden">Quiz weiter leiten</button>
+                <button id="reconnect-host-btn" class="push pulse-cta hidden">
+                    Quiz weiter leiten
+                </button>
                 <button id="reconnect-player-btn" class="push hidden">Zurück ins Quiz</button>
             </div>
 
@@ -180,38 +177,7 @@
                         <form id="question-form">
                             <label class="field-label" for="question-text">Frage</label>
                             <input type="text" id="question-text" />
-                            <div class="option-group">
-                                <input
-                                    type="text"
-                                    class="option-input"
-                                    placeholder="Antwort 1"
-                                    aria-label="Antwort 1"
-                                />
-                                <label
-                                    ><input
-                                        type="checkbox"
-                                        class="correct-checkbox"
-                                        aria-label="Antwort 1 ist richtig"
-                                    />
-                                    richtig</label
-                                >
-                            </div>
-                            <div class="option-group">
-                                <input
-                                    type="text"
-                                    class="option-input"
-                                    placeholder="Antwort 2"
-                                    aria-label="Antwort 2"
-                                />
-                                <label
-                                    ><input
-                                        type="checkbox"
-                                        class="correct-checkbox"
-                                        aria-label="Antwort 2 ist richtig"
-                                    />
-                                    richtig</label
-                                >
-                            </div>
+                            <div id="question-answers"></div>
                             <div class="form-actions">
                                 <button type="button" id="add-option-btn" class="push-quiet">
                                     Noch eine Antwort
@@ -408,7 +374,7 @@
                      double points, no hint lines (students have 20 s). -->
                 <div id="player-question" class="phone hidden">
                     <p id="player-question-counter" class="sr-only"></p>
-                    <div class="phone-timer">
+                    <div class="phone-timer" id="player-timer">
                         <div class="timer-track"><div id="player-timer-bar"></div></div>
                         <span id="player-timer-seconds" class="timer-seconds"></span>
                     </div>
@@ -498,20 +464,7 @@
             <a href="datenschutz.html" class="footer-link">Datenschutz</a>
         </footer>
 
-        <!-- Main Application Script -->
-        <script src="confetti.js"></script>
         <script src="vendor/highlight-11.12.0.min.js"></script>
-        <script src="quiz.js"></script>
-
-        <!-- Service Worker Registration (offline shell + installability).
-             Players often land here directly via the join link, so register
-             here too rather than relying on a prior visit to the study page. -->
-        <script>
-            if ('serviceWorker' in navigator) {
-                window.addEventListener('load', () => {
-                    navigator.serviceWorker.register('./sw.js').catch(() => {});
-                });
-            }
-        </script>
+        <script src="src/quiz/main.ts"></script>
     </body>
 </html>

@@ -69,7 +69,8 @@
     font-weight: 400;
 }
 
-#question-form {
+#question-form,
+#question-answers {
     display: flex;
     flex-direction: column;
     gap: 10px;

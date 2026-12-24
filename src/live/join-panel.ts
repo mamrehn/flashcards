@@ -21,8 +21,11 @@ interface JoinPanelOptions {
     readonly parameter: string;
     /** Short enough to type from the board; leads to the same page. */
     readonly shortAddress: string;
-    /** How the code is written on the board. */
-    readonly formatCode?: (roomId: string) => string;
+}
+
+/** "AB 12": easier to read from the board and to type. */
+function spaced(roomId: string): string {
+    return `${roomId.slice(0, 2)} ${roomId.slice(2)}`;
 }
 
 function drawQrCode(target: HTMLElement, url: string, size: number): void {
@@ -31,7 +34,6 @@ function drawQrCode(target: HTMLElement, url: string, size: number): void {
         const { QRCode } = globalThis;
         if (!QRCode) throw new Error('library not loaded');
         // Draws into the target as soon as it is made.
-
         new QRCode(target, {
             text: url,
             width: size,
@@ -71,10 +73,10 @@ export class JoinPanel {
     }
 
     show(roomId: string): void {
-        const { parameter, shortAddress, formatCode = String } = this.#options;
+        const { parameter, shortAddress } = this.#options;
         const url = `${location.origin}${location.pathname}?${parameter}=${encodeURIComponent(roomId)}`;
         for (const code of [elements.code, elements.largeCode]) {
-            code.textContent = formatCode(roomId);
+            code.textContent = spaced(roomId);
         }
         for (const link of [elements.link, elements.largeLink]) {
             link.href = url;

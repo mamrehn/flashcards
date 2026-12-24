@@ -12,3 +12,8 @@ export function showView(view: View): void {
     // Only on the first screen: nobody leaves a running session by accident.
     setHidden(byId('privacy-footer', HTMLElement), !isStart);
 }
+
+/** In a room the way back to the start page is hidden: it is too easily tapped. */
+export function setInRoom(isInRoom: boolean): void {
+    document.body.classList.toggle('player-in-game', isInRoom);
+}

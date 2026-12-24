@@ -1,8 +1,10 @@
 /** The line of a host or a player to the relay, which comes back by itself. */
-import type { ClientMessage, ServerMessage } from '../../server/src/protocol.ts';
+import type { ClientMessage } from '../../server/src/protocol.ts';
 import { logger } from '../shared/logger.ts';
 import { connectWithRetry, reconnectBackoffMs } from './connect.ts';
 import { HeartbeatSocket } from './heartbeat-socket.ts';
+import { sayLastWord } from './last-word.ts';
+import { handleMessage, type MessageHandlers } from './messages.ts';
 import { serverUrl } from './server-url.ts';
 
 /**
@@ -18,7 +20,8 @@ export interface LiveConnectionOptions {
      * none, which also means that a lost line stays lost.
      */
     readonly greeting: () => ClientMessage | null;
-    readonly onMessage: (message: ServerMessage) => void;
+    /** What to do on each message. */
+    readonly on: MessageHandlers;
     /** An attempt to come back begins (or is announced, see `pausesFirst`). */
     readonly onRetry: (notice: string) => void;
     /** This seat is now open in another tab or on another device. */
@@ -93,10 +96,28 @@ export class LiveConnection {
 
     /** Ends the connection; nothing comes back by itself any more. */
     close(): void {
+        void this.#release()?.close();
+    }
+
+    /**
+     * Ends the connection with a last word. When the line is down at the
+     * moment, it goes over one of its own.
+     * @returns once the word has gone out
+     */
+    async closeWith(word: ClientMessage): Promise<void> {
+        const greeting = this.#options.greeting();
+        const socket = this.#release();
+        if (socket?.send(word)) await socket.close();
+        else if (greeting) await sayLastWord(greeting, word);
+    }
+
+    /** From now on nothing connects by itself. */
+    #release(): HeartbeatSocket | null {
+        const socket = this.#socket;
         this.#isOver = true;
         this.#pending = null;
-        this.#socket?.close();
         this.#socket = null;
+        return socket;
     }
 
     /** @returns whether the line is open now */
@@ -119,7 +140,7 @@ export class LiveConnection {
         this.#pending = null;
         this.#socket?.release();
         this.#socket = new HeartbeatSocket(socket, {
-            onMessage: this.#options.onMessage,
+            onMessage: (message) => handleMessage(message, this.#options.on),
             onClose: (code) => {
                 this.#onClosed(code);
             },

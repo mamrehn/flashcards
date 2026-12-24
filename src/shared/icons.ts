@@ -4,13 +4,11 @@
  * from theme.css.
  */
 import { DECKS_LARGE, DECKS_SMALL, LINES, TYPES } from './icon-paths.ts';
+import type { Level } from './level.ts';
 
 export type IconName = keyof typeof LINES;
 export type TypeIconName = keyof typeof TYPES;
 type DeckSign = keyof typeof DECKS_SMALL;
-
-/** How well something sits: new, shaky, almost, settled. */
-export type Level = 0 | 1 | 2 | 3;
 
 const SVG = 'http://www.w3.org/2000/svg';
 /** From this size on a deck sign has room for its detailed drawing. */
